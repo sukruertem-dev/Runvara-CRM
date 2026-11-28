@@ -119,6 +119,9 @@ export const UI_CAPABILITIES = [
   'sales_b2c.campaign.manage',
   'sales_b2c.coupon.manage',
   'sales_b2c.rfm.read',
+  'call_center.call.place',
+  'call_center.call.receive',
+  'call_center.telephony.configure',
   'mentions.create',
 ] as const;
 

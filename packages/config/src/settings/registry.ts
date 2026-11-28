@@ -283,6 +283,24 @@ export const CONFIG_KEYS: readonly ConfigKeyDef[] = [
     default: { windowDays: 365, hibernatingDays: 120 },
   },
   {
+    key: 'call_center.calling_hours',
+    module: 'call_center',
+    schemaVersion: 1,
+    description: 'Outbound calling hours (CC-06): the days of the week (1 = Monday) and the hours in the workspace time zone; a click-to-call outside them is refused.',
+    overridableAt: ['tenant'],
+    schema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['days', 'from', 'to'],
+      properties: {
+        days: { type: 'array', uniqueItems: true, minItems: 1, maxItems: 7, items: { type: 'integer', minimum: 1, maximum: 7 } },
+        from: { type: 'string', pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$' },
+        to: { type: 'string', pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$' },
+      },
+    },
+    default: { days: [1, 2, 3, 4, 5, 6], from: '09:00', to: '20:00' },
+  },
+  {
     key: 'sales_b2c.automations',
     module: 'sales_b2c',
     schemaVersion: 1,

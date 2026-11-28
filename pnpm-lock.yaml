@@ -104,6 +104,9 @@ importers:
       '@flexa/sla':
         specifier: workspace:*
         version: link:../../packages/sla
+      '@flexa/telephony':
+        specifier: workspace:*
+        version: link:../../packages/telephony
       '@flexa/workflow':
         specifier: workspace:*
         version: link:../../packages/workflow
@@ -247,6 +250,9 @@ importers:
       '@axe-core/playwright':
         specifier: 4.14.0
         version: 4.14.0(playwright-core@1.64.1)
+      '@flexa/telephony':
+        specifier: workspace:*
+        version: link:../../packages/telephony
       '@playwright/test':
         specifier: 1.64.1
         version: 1.64.1
@@ -448,6 +454,16 @@ importers:
       fast-check:
         specifier: 4.10.3
         version: 4.10.3
+      vitest:
+        specifier: 3.2.7
+        version: 3.2.7(@types/node@24.10.4)(jiti@2.7.0)(jsdom@26.1.0)(lightningcss@1.33.0)(yaml@2.9.1)
+
+  packages/telephony:
+    dependencies:
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
       vitest:
         specifier: 3.2.7
         version: 3.2.7(@types/node@24.10.4)(jiti@2.7.0)(jsdom@26.1.0)(lightningcss@1.33.0)(yaml@2.9.1)

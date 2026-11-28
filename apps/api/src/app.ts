@@ -41,8 +41,12 @@ export async function createApp(deps: ApiDeps): Promise<NestFastifyApplication> 
     const config = r.config as { authRateLimit?: boolean; rateLimit?: unknown } | undefined;
     if (config?.authRateLimit) config.rateLimit = { max: env.AUTH_RATE_LIMIT_PER_MINUTE, timeWindow: '1 minute' };
   });
-  const app = await NestFactory.create<NestFastifyApplication>(AppModule.forRoot(deps), adapter, { logger: env.LOG_LEVEL === 'silent' ? false : ['error', 'warn'] });
+  const app = await NestFactory.create<NestFastifyApplication>(AppModule.forRoot(deps), adapter, {
+    // Signed webhooks (telephony, P10a) are verified over the exact bytes received (`req.rawBody`).
+    rawBody: true,
+    logger: env.LOG_LEVEL === 'silent' ? false : ['error', 'warn'] });
   const fastify = app.getHttpAdapter().getInstance();
+
 
   fastify.addHook('onSend', (req, reply, _payload, done) => {
     void reply.header('x-request-id', req.id);
