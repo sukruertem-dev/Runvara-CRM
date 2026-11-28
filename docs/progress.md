@@ -1,5 +1,19 @@
 # İlerleme
 
+## P10a — G7: telefoni çekirdeği · 2026-11-28 · ✅ (CI PR'da çalışacak)
+
+> `docs/p10-plan.md`. P10 üç adım: P10a telefoni çekirdeği; P10b wrap-up, temsilci durumu, ses kaydı, canlı izleme, mutabakat; P10c Data Servisi ve Asterisk. Q1/Q2 (A01/A02) kullanıcı onayıyla kapandı.
+
+### Yapılanlar
+- **`packages/telephony`:** adaptör arayüzü, normalize olay şeması v1, sıra ve tekrar bağımsız durum makinesi, HMAC imza ve IP izin listesi, webhook CCaaS adaptörü, sahte santral simülatörü.
+- **Ayarlar (Admin):** şifreli kimlik bilgisi ve webhook sırrı (bir kez gösterilir, yenilenir), bağlantı testi, DID (tek workspace), kuyruk, dahili, aranmayacaklar listesi.
+- **Olay alma:** imza, tazelik ve IP; tenant sağlayıcıdan ve DID'den, gövdedeki tenant etkisiz; çözülemeyen olaylar operatör tablosunda; başarısız işleme yeniden denenir.
+- **Çağrı:** kayıt ve zaman çizelgesine yazım; yetki duyarlı ekran açma (bilinmeyen/yetkisiz arayanda kayıt bilgisi yok); tıkla-ara (DNC, rıza, arama saati).
+- **Ekranlar:** Ayarlar → Telefoni, gelen arama paneli (hızlı kişi oluşturma), çağrı listesi, telefon alanlarında tıkla-ara. **Göç** `0026_telephony.sql`.
+
+### Testler
+- Birim: `packages/telephony` 7 test. API entegrasyon: yeni `telephony.int.test.ts` (7 test). E2E: yeni `calls.spec.ts` (simülatörle; axe).
+
 ## P9f — G5: kampanya, kupon, RFM, otomasyonlar · 2026-11-28 · ✅ (CI PR'da çalışacak)
 
 > `docs/p9-plan.md` §39–47. **P9 bitti (G4 + G5).** Sıradaki faz `docs/phase-plan.md` sırasıyla P10.
