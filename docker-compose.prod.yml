@@ -1,0 +1,208 @@
+# Production stack for one Linux server (docs/ops/deploy.md). Caddy terminates TLS (Let's Encrypt) and is
+# the only service with public ports; everything else talks on the internal Docker network.
+#
+#   node scripts/prod-env.mjs            (or the docker run form in deploy.md) writes .env.production
+#   docker compose -f docker-compose.prod.yml --env-file .env.production build migrate   # API image
+#   docker compose -f docker-compose.prod.yml --env-file .env.production build worker
+#   docker compose -f docker-compose.prod.yml --env-file .env.production build web
+#   docker compose -f docker-compose.prod.yml --env-file .env.production up -d
+#
+# Hosts (FLEXA_DOMAIN=flexacrm.net): app.<domain> web + /api proxy, api.<domain> API and inbound webhooks,
+# files.<domain> signed attachment URLs (S3), <domain> and www.<domain> redirect to app.<domain>.
+name: flexa
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: 10m, max-file: "5" }
+
+x-node-env: &node-env
+  NODE_ENV: production
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  REDIS_URL: redis://redis:6379
+  FLEXA_MASTER_KEY: ${FLEXA_MASTER_KEY:?set in .env.production (scripts/prod-env.mjs)}
+  DATABASE_URL: postgres://flexa_app:${FLEXA_APP_PASSWORD:?set in .env.production}@postgres:5432/flexa
+
+services:
+  caddy:
+    image: caddy:2.10-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment:
+      FLEXA_DOMAIN: ${FLEXA_DOMAIN:?set in .env.production}
+      ACME_EMAIL: ${ACME_EMAIL:?set in .env.production}
+    volumes:
+      - ./infra/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      web: { condition: service_healthy }
+      api: { condition: service_healthy }
+    logging: *logging
+
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    shm_size: 256mb
+    environment:
+      POSTGRES_DB: flexa
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env.production}
+      FLEXA_OWNER_PASSWORD: ${FLEXA_OWNER_PASSWORD:?set in .env.production}
+      FLEXA_APP_PASSWORD: ${FLEXA_APP_PASSWORD}
+      FLEXA_RELAY_PASSWORD: ${FLEXA_RELAY_PASSWORD:?set in .env.production}
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - ./infra/postgres/init:/docker-entrypoint-initdb.d:ro
+      - ./packages/db/sql/roles.sql:/flexa/roles.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d flexa"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    logging: *logging
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    # BullMQ needs noeviction; AOF keeps queued jobs across restarts.
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec", "--maxmemory-policy", "noeviction"]
+    volumes: [redisdata:/data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    logging: *logging
+
+  # S3-compatible object storage. Unlike the local stack it requires credentials: the identity file is written
+  # from the environment at start, so anonymous requests through files.<domain> are refused.
+  s3:
+    image: chrislusf/seaweedfs:3.80
+    restart: unless-stopped
+    environment:
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?set in .env.production}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?set in .env.production}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        printf '{"identities":[{"name":"flexa","credentials":[{"accessKey":"%s","secretKey":"%s"}],"actions":["Admin","Read","Write","List","Tagging"]}]}'
+        "$$S3_ACCESS_KEY_ID" "$$S3_SECRET_ACCESS_KEY" > /tmp/s3.json &&
+        exec weed server -s3 -s3.config=/tmp/s3.json -dir=/data -volume.max=200 -master.volumeSizeLimitMB=1024
+    volumes: [s3data:/data]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8888/ >/dev/null"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    logging: *logging
+
+  s3-init:
+    image: chrislusf/seaweedfs:3.80
+    entrypoint: ["/bin/sh", "-c", "echo 's3.bucket.create -name flexa' | weed shell -master=s3:9333 -filer=s3:8888"]
+    depends_on:
+      s3: { condition: service_healthy }
+    restart: "no"
+    logging: *logging
+
+  # One-off: applies pending migrations on every `up`, then exits. Also builds the API image used below.
+  migrate:
+    build: { context: ., dockerfile: infra/docker/node-app.Dockerfile, args: { APP: api } }
+    image: flexa-api:prod
+    command: ["node", "node_modules/@flexa/db/dist/cli.js"]
+    environment:
+      DATABASE_OWNER_URL: postgres://flexa_owner:${FLEXA_OWNER_PASSWORD}@postgres:5432/flexa
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: "no"
+    logging: *logging
+
+  api:
+    image: flexa-api:prod
+    restart: unless-stopped
+    environment: &api-env
+      <<: *node-env
+      API_PORT: 4000
+      API_PUBLIC_URL: ${API_PUBLIC_URL:?set in .env.production}
+      WEB_BASE_URL: ${WEB_BASE_URL:?set in .env.production}
+      CORS_ORIGINS: ${CORS_ORIGINS:?set in .env.production}
+      JWT_PRIVATE_KEY_B64: ${JWT_PRIVATE_KEY_B64:?set in .env.production}
+      CSRF_SECRET: ${CSRF_SECRET:?set in .env.production}
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-mailto:no-reply@flexacrm.net}
+      # HTTPS only: Secure, __Host- cookies. Caddy (and the web proxy) sit in front, so forwarded headers count.
+      COOKIE_SECURE: "true"
+      TRUST_PROXY: "true"
+      RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-600}
+      AUTH_RATE_LIMIT_PER_MINUTE: ${AUTH_RATE_LIMIT_PER_MINUTE:-20}
+      S3_ENDPOINT: http://s3:8333
+      S3_PUBLIC_ENDPOINT: https://files.${FLEXA_DOMAIN}
+      S3_BUCKET: flexa
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY}
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+      s3-init: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4000/readyz"]
+      interval: 10s
+      timeout: 3s
+      retries: 30
+    logging: *logging
+
+  # Domain-event consumers (automation rules, schedules): same image as the API, no public host (ADR-0006).
+  automation:
+    image: flexa-api:prod
+    restart: unless-stopped
+    environment:
+      <<: *api-env
+      EVENT_CONSUMERS: "true"
+    depends_on:
+      api: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4000/readyz"]
+      interval: 10s
+      timeout: 3s
+      retries: 30
+    logging: *logging
+
+  worker:
+    build: { context: ., dockerfile: infra/docker/node-app.Dockerfile, args: { APP: worker } }
+    image: flexa-worker:prod
+    restart: unless-stopped
+    environment:
+      <<: *node-env
+      SMTP_URL: ${SMTP_URL:?set in .env.production (transactional mail provider)}
+      MAIL_FROM: ${MAIL_FROM:-Flexa <no-reply@flexacrm.net>}
+      WORKER_HEALTH_PORT: 4100
+      RELAY_DATABASE_URL: postgres://flexa_relay:${FLEXA_RELAY_PASSWORD}@postgres:5432/flexa
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4100/readyz"]
+      interval: 10s
+      timeout: 3s
+      retries: 30
+    logging: *logging
+
+  web:
+    build: { context: ., dockerfile: infra/docker/web.Dockerfile, args: { API_INTERNAL_URL: "http://api:4000" } }
+    image: flexa-web:prod
+    restart: unless-stopped
+    depends_on:
+      api: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/login"]
+      interval: 10s
+      timeout: 3s
+      retries: 30
+    logging: *logging
+
+volumes:
+  caddy_data:
+  caddy_config:
+  pgdata:
+  redisdata:
+  s3data:

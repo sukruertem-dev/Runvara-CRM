@@ -1,0 +1,46 @@
+# Public edge of docker-compose.prod.yml. Certificates come from Let's Encrypt automatically once the DNS
+# records of every host below point at this server (docs/ops/deploy.md §2). FLEXA_DOMAIN and ACME_EMAIL come
+# from .env.production.
+{
+	email {$ACME_EMAIL}
+}
+
+(common) {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+	}
+	log {
+		output stdout
+		format json
+	}
+}
+
+# Bare domain and www: the product lives on app.
+{$FLEXA_DOMAIN}, www.{$FLEXA_DOMAIN} {
+	redir https://app.{$FLEXA_DOMAIN}{uri} permanent
+}
+
+# Web interface. The browser calls the API through /api on the same origin (next.config rewrites to api:4000),
+# so session cookies stay first-party.
+app.{$FLEXA_DOMAIN} {
+	import common
+	reverse_proxy web:3000
+}
+
+# Direct API: API keys, OpenAPI docs, inbound webhooks (telephony, integrations), later the Data Service.
+api.{$FLEXA_DOMAIN} {
+	import common
+	reverse_proxy api:4000
+}
+
+# Signed attachment URLs (S3_PUBLIC_ENDPOINT). The Host header is passed through unchanged, which the
+# signatures cover; SeaweedFS refuses unsigned requests.
+files.{$FLEXA_DOMAIN} {
+	header Strict-Transport-Security "max-age=31536000; includeSubDomains"
+	request_body {
+		max_size 200MB
+	}
+	reverse_proxy s3:8333
+}
