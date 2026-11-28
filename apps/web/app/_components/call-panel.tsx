@@ -20,7 +20,10 @@ export function CallPanel() {
   const qc = useQueryClient();
   useRealtimeEvent((e) => {
     if (!e.type.startsWith('call.') || !e.callId) return;
-    if (e.type === 'call.ringing') setCallId(e.callId);
+    const id = e.callId;
+    if (e.type === 'call.ringing') setCallId(id);
+    // A queue call may reach its agent only on answer (no extension while ringing): open it then, unless a call is shown.
+    else if (e.type === 'call.answered') setCallId((cur) => cur ?? id);
     void qc.invalidateQueries({ queryKey: ['calls', 'pop', e.callId] });
   });
   const pop = useScreenPop(callId);

@@ -222,16 +222,22 @@ export class CallsService {
       const pred = ctx ? await recordPredicate(tx, ctx, def.shape, 'read') : sql`TRUE`;
       const segs = type === 'lead' ? sql`ARRAY[t.segment]` : sql`t.segments`;
       const acct = type === 'contact'
-        ? sql`(SELECT a.name FROM account_contact_roles acr JOIN accounts a ON a.id = acr.account_id WHERE acr.contact_id = t.id ORDER BY acr.is_primary DESC, acr.created_at LIMIT 1)`
-        : sql`NULL::text`;
-      const rows = (await tx.execute<{ id: string; name: string; segments: ('b2b' | 'b2c')[]; account_name: string | null }>(sql`
-        SELECT t.id, ${NAME[type]} AS name, ${segs}::text[] AS segments, ${acct} AS account_name FROM ${def.from}
+        ? sql`(SELECT acr.account_id FROM account_contact_roles acr WHERE acr.contact_id = t.id ORDER BY acr.is_primary DESC, acr.created_at LIMIT 1)`
+        : sql`NULL::uuid`;
+      const rows = (await tx.execute<{ id: string; name: string; segments: ('b2b' | 'b2c')[]; account_id: string | null }>(sql`
+        SELECT t.id, ${NAME[type]} AS name, ${segs}::text[] AS segments, ${acct} AS account_id FROM ${def.from}
         WHERE t.deleted_at IS NULL AND ${type === 'contact' ? sql`t.merged_into IS NULL AND ` : sql``}${type === 'lead' ? sql`t.converted_at IS NULL AND ` : sql``}
           EXISTS (SELECT 1 FROM contact_points p WHERE p.owner_type = ${type} AND p.owner_id = t.id AND p.e164 = ${e164}) AND ${pred}
         ORDER BY t.id LIMIT 20`)).rows;
-      for (const r of rows) out.push({ type, id: r.id, name: r.name, segments: r.segments, accountName: r.account_name });
+      for (const r of rows) out.push({ type, id: r.id, name: r.name, segments: r.segments, accountName: r.account_id ? await this.accountName(tx, ctx, r.account_id) : null });
     }
     return out;
+  }
+
+  /** The contact's company, only when the reader may read that account too (the contact's rights do not cover it). */
+  private async accountName(tx: Db, ctx: TenantRequestContext | null, accountId: string): Promise<string | null> {
+    if (ctx && !(await canReadRecord(tx, ctx, 'account', accountId))) return null;
+    return (await tx.execute<{ name: string }>(sql`SELECT name FROM accounts WHERE id = ${accountId}`)).rows[0]?.name ?? null;
   }
 
   /** A call about a record of one segment is that segment's; of both, or none, it is shared. */
@@ -319,6 +325,15 @@ export class CallsService {
       await readCrmRow(tx, t, CRM[body.type], body.id);
       const segment = await this.segmentOf(tx, body);
       await tx.execute(sql`UPDATE calls SET related_type = ${body.type}, related_id = ${body.id}, customer_segment = ${segment}::segment, version = version + 1 WHERE id = ${id}`);
+      // A call that ended before its customer was known (unknown or several matches) was handled without a timeline
+      // entry: linking it now writes that entry, once per call.
+      if (c.status === 'ended' && c.logged_at) {
+        const logged = (await tx.execute(sql`SELECT 1 FROM activity_events WHERE kind = 'call_log' AND data->>'callId' = ${id}::text LIMIT 1`)).rowCount ?? 0;
+        if (logged === 0) {
+          const all = (await tx.execute<{ event: TelephonyEvent }>(sql`SELECT event FROM call_events WHERE provider_id = ${c.provider_id} AND provider_call_id = ${c.provider_call_id}`)).rows.map((r) => TelephonyEvent.parse(r.event));
+          await this.logActivity(tx, t.tenant.id, id, { type: body.type, id: body.id }, c.agent_user_id, deriveCall(all), c.direction, segment);
+        }
+      }
       return this.view(tx, t, await this.one(tx, t, id));
     });
   }

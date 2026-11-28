@@ -175,6 +175,45 @@ describe('lost events', () => {
       await w.rawSim.close();
     }
   });
+
+  it('a hold reported after the end changes the timeline entry; it stays one entry', async () => {
+    const w = await setup();
+    try {
+      const contact = ok(await w.c.post('/v1/contacts', { firstName: 'Can', lastName: 'Er', segments: ['b2b'], contactPoints: [{ kind: 'phone', value: '+905321118888' }] }), 201);
+      const call = w.sim.incoming({ from: '+905321118888', did: w.did, agent: '101' });
+      const [ring, answer, hold, resume, end] = [call.event('ringing', 0), call.event('in-progress', 5), call.event('on-hold', 20), call.event('resumed', 10), call.event('completed', 30)];
+      for (const e of [ring, answer, end]) expect(await w.sim.deliver(e)).toBe(202);
+      const log = async () => (ok(await w.c.get(`/v1/contacts/${String(contact.id)}/timeline`)).data as Json[]).filter((e) => e.kind === 'call_log');
+      expect((await log())[0]?.data).toMatchObject({ heldSec: 0 });
+      for (const e of [hold, resume]) expect(await w.sim.deliver(e)).toBe(202);
+      const after = await log();
+      expect(after).toHaveLength(1);
+      expect(after[0]?.data).toMatchObject({ heldSec: 10, talkSec: 50 });
+    } finally {
+      await w.rawSim.close();
+    }
+  });
+
+  it('a call that ended unknown goes on the timeline when the agent links its customer, once', async () => {
+    const w = await setup();
+    try {
+      const call = w.sim.incoming({ from: '+905557776655', did: w.did, agent: '101' });
+      await call.ring();
+      await call.answer(3);
+      await call.end(40);
+      const [c] = await calls(w);
+      const contact = ok(await w.agent.c.post('/v1/contacts', { firstName: 'Yeni', lastName: 'Arayan', segments: ['b2b'], contactPoints: [{ kind: 'phone', value: '+905557776655' }] }), 201);
+      const log = async () => (ok(await w.c.get(`/v1/contacts/${String(contact.id)}/timeline`)).data as Json[]).filter((e) => e.kind === 'call_log');
+      expect(await log()).toHaveLength(0);
+      ok(await w.agent.c.put(`/v1/calls/${String(c?.id)}/related`, { type: 'contact', id: contact.id }));
+      expect(await log()).toHaveLength(1);
+      expect((await log())[0]?.data).toMatchObject({ cause: 'completed', talkSec: 40 });
+      ok(await w.agent.c.put(`/v1/calls/${String(c?.id)}/related`, { type: 'contact', id: contact.id }));
+      expect(await log()).toHaveLength(1);
+    } finally {
+      await w.rawSim.close();
+    }
+  });
 });
 
 describe('screen pop (CC-04, CC-05, AC-G7-4)', () => {
@@ -204,6 +243,14 @@ describe('screen pop (CC-04, CC-05, AC-G7-4)', () => {
       await stranger.ring();
       const s = (await calls(w)).at(-1);
       expect(ok(await w.agent.c.get(`/v1/calls/${String(s?.id)}/screen-pop`))).toMatchObject({ known: false, matches: [] });
+      // The contact's company shows only to whoever may read the account too (here the Admin's own account).
+      const contactId = String((await sql(`SELECT id::text FROM contacts WHERE tenant_id = $1 AND first_name = 'Deniz'`, [w.tenantId]))[0]?.id);
+      const account = ok(await w.c.post('/v1/accounts', { name: 'Gizli Holding', segments: ['b2b'] }), 201);
+      ok(await w.c.put(`/v1/contacts/${contactId}/accounts/${String(account.id)}`, { role: 'decision_maker', isPrimary: true }));
+      const hidden = ok(await w.agent.c.get(`/v1/calls/${String(c?.id)}/screen-pop`));
+      expect(hidden).toMatchObject({ known: true, matches: [{ name: 'Deniz Kara', accountName: null }] });
+      expect(JSON.stringify(hidden)).not.toContain('Gizli Holding');
+      expect(ok(await w.c.get(`/v1/calls/${String(c?.id)}/screen-pop`))).toMatchObject({ matches: [{ accountName: 'Gizli Holding' }] });
     } finally {
       await w.rawSim.close();
     }
