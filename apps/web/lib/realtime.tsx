@@ -13,6 +13,8 @@ export interface StreamEvent {
   changedFields?: string[];
   actor?: { type: string; id: string | null };
   notificationIds?: string[];
+  /** Telephony (P10a): the call an incoming-call event is about. */
+  callId?: string | null;
 }
 
 export type ConnectionState = 'connecting' | 'live' | 'reconnecting' | 'offline';

@@ -12,6 +12,7 @@ import { PendingDeletion, SupportBanner } from './support-parts';
 import { useShell } from './shell-context';
 import { SidebarContent } from './sidebar';
 import { Topbar } from './topbar';
+import { CallPanel } from '../call-panel';
 
 const CommandPalette = dynamic(() => import('./dialogs').then((m) => m.CommandPalette), { ssr: false });
 const ShortcutHelp = dynamic(() => import('./dialogs').then((m) => m.ShortcutHelp), { ssr: false });
@@ -34,7 +35,7 @@ export function AppFrame({ children }: { children: ReactNode }) {
   const newTask = useOpenedOnce(newTaskOpen);
   const help = useOpenedOnce(helpOpen);
   const pathname = usePathname();
-  const { nav } = useApp();
+  const { nav, can } = useApp();
   // TEN-05: a workspace waiting for deletion shows one screen, whatever the address.
   const pending = nav?.tenantStatus === 'pending_deletion';
 
@@ -76,6 +77,7 @@ export function AppFrame({ children }: { children: ReactNode }) {
       {help ? <ShortcutHelp /> : null}
       {newTask ? <NewTaskDialog /> : null}
       <GlobalHotkeys />
+      {can('call_center.call.receive') ? <CallPanel /> : null}
     </div>
   );
 }
