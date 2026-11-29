@@ -29,7 +29,10 @@ test('arama, içe aktarma sihirbazı, dışa aktarma ve kişisel veriler', async
   await expectNoSeriousA11y(page, 'search');
 
   // The command palette searches every type.
-  await page.keyboard.press('Control+K');
+  await page.goto('/');
+  await expect(page.getByRole('navigation', { name: 'Ana menü' })).toBeVisible({ timeout: 60_000 });
+  await page.keyboard.press('Control+k');
+  await expect(page.getByRole('dialog', { name: 'Komut paleti' })).toBeVisible();
   await page.keyboard.type(`lojistik ${tag}`);
   await expect(page.getByRole('option', { name: new RegExp(`Lojistik ${tag}`) })).toBeVisible({ timeout: 30_000 });
   await page.keyboard.press('Escape');
