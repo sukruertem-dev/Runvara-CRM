@@ -13,6 +13,7 @@ import { useShell } from './shell-context';
 import { SidebarContent } from './sidebar';
 import { Topbar } from './topbar';
 import { CallPanel } from '../call-panel';
+import { TelephonyBanner } from '../telephony-banner';
 
 const CommandPalette = dynamic(() => import('./dialogs').then((m) => m.CommandPalette), { ssr: false });
 const ShortcutHelp = dynamic(() => import('./dialogs').then((m) => m.ShortcutHelp), { ssr: false });
@@ -67,6 +68,7 @@ export function AppFrame({ children }: { children: ReactNode }) {
       <div className="flex min-w-0 flex-1 flex-col">
         <Topbar />
         <ConnectionBanner />
+        <TelephonyBanner />
         <QuotaBanner />
         <SupportBanner />
         <main id="main" tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto outline-none">

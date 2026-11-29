@@ -69,7 +69,9 @@ export function TimelineList({ record, names }: { record: RecordRef; names: Map<
               <p className="m-0">
                 <strong className="font-semibold">{who}</strong> {tOptional(`timeline.${ev.kind}`) ?? t('timeline.other')}
                 {changed.length > 0 ? <span className="text-fg-muted"> · {changed.join(', ')}</span> : null}
+                {ev.kind === 'call_log' && typeof ev.data.dispositionLabel === 'string' ? <span className="text-fg-muted"> · {ev.data.dispositionLabel}</span> : null}
               </p>
+              {ev.kind === 'call_log' && typeof ev.data.note === 'string' && ev.data.note ? <p className="m-0 mt-0.5 whitespace-pre-wrap text-fg-muted">{ev.data.note}</p> : null}
               <time className="text-xs text-fg-muted" dateTime={ev.occurredAt} title={dateTime(ev.occurredAt)}>
                 {relativeTime(ev.occurredAt)}
               </time>

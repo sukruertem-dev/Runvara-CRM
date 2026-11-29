@@ -27,6 +27,7 @@ import { roleLabel, t } from '../../../lib/i18n';
 import { disablePush } from '../../../lib/notifications';
 import { usePreferences, type DensityPref, type SegmentPref, type ThemePref } from '../../../lib/preferences';
 import { NotificationBell } from './notifications';
+import { AgentStateMenu } from '../agent-state';
 import { useShell } from './shell-context';
 
 const SEGMENT_ICON = { all: Layers, b2b: Building2, b2c: ShoppingBag } as const;
@@ -164,6 +165,7 @@ export function Topbar() {
         </Kbd>
       </button>
       <span className="flex-1" />
+      <AgentStateMenu />
       <SegmentSwitcher />
       <NotificationBell />
       <UserMenu />
