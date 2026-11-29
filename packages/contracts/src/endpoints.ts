@@ -17,6 +17,8 @@ import * as BB from './b2b';
 import * as BC from './b2c';
 import * as TL from './telephony';
 import * as DS from './dataservice';
+import * as SR from './search';
+import * as TR from './transfer';
 
 export type HttpMethod = 'get' | 'post' | 'put' | 'patch' | 'delete';
 export type AuthMode = 'none' | 'access' | 'tenant' | 'refresh_cookie';
@@ -475,6 +477,15 @@ export const ENDPOINTS: readonly EndpointSpec[] = [
   { method: 'post', path: '/v1/dataservice-clients/{id}/revoke', summary: 'Revoke a client', tag: 'dataservice', auth: 'tenant', responses: { 200: DS.DsClientView }, errors: [401, 403, 404] },
   { method: 'get', path: '/v1/dataservice-clients/access-log', summary: 'Data Service requests (?clientId=&outcome=&cursor=)', tag: 'dataservice', auth: 'tenant', responses: { 200: DS.DsAccessLogResponse }, errors: [400, 401, 403, 404] },
   { method: 'get', path: '/v1/dataservice-clients/usage', summary: 'Requests, hits, denials and p95 latency per client', tag: 'dataservice', auth: 'tenant', responses: { 200: DS.DsUsageResponse }, errors: [401, 403, 404] },
+  { method: 'get', path: '/v1/search', summary: 'Search tasks and CRM records the caller may read (?q=&types=&limit=)', tag: 'search', auth: 'tenant', responses: { 200: SR.SearchResponse }, errors: [400, 401] },
+  { method: 'get', path: '/v1/exports/{type}', summary: 'A list as CSV or XLSX, streamed (?q=&sort=&fields=&format=); same filter, scope and field security as the list', tag: 'transfer', auth: 'tenant', responses: { 200: null }, errors: [400, 401, 403, 404] },
+  { method: 'post', path: '/v1/imports', summary: 'Upload a CSV or XLSX file to import (?type=&name=); answers the columns and a proposed mapping', tag: 'transfer', auth: 'tenant', responses: { 201: TR.ImportView }, errors: [400, 401, 403, 404, 413, 503] },
+  { method: 'get', path: '/v1/imports', summary: 'The caller’s imports', tag: 'transfer', auth: 'tenant', responses: { 200: TR.ImportListResponse }, errors: [401] },
+  { method: 'get', path: '/v1/imports/{id}', summary: 'An import with its progress', tag: 'transfer', auth: 'tenant', responses: { 200: TR.ImportView }, errors: [401, 404] },
+  { method: 'post', path: '/v1/imports/{id}/dry-run', summary: 'Validate every row with this mapping; nothing is written', tag: 'transfer', auth: 'tenant', body: TR.ImportStart, responses: { 202: TR.ImportView }, errors: [400, 401, 403, 404, 409] },
+  { method: 'post', path: '/v1/imports/{id}/run', summary: 'Write the rows in the background with the caller’s rights', tag: 'transfer', auth: 'tenant', body: TR.ImportStart, responses: { 202: TR.ImportView }, errors: [400, 401, 403, 404, 409] },
+  { method: 'post', path: '/v1/imports/{id}/cancel', summary: 'Stop an import (rows already written stay)', tag: 'transfer', auth: 'tenant', responses: { 200: TR.ImportView }, errors: [401, 404, 409] },
+  { method: 'get', path: '/v1/imports/{id}/errors.csv', summary: 'Failed rows of the last run or dry run (line, field, message)', tag: 'transfer', auth: 'tenant', responses: { 200: null }, errors: [401, 404] },
   { method: 'get', path: '/v1/dialer/lists', summary: 'Dialer lists in scope', tag: 'dialer', auth: 'tenant', responses: { 200: DS.DialerListListResponse }, errors: [401, 403, 404] },
   { method: 'post', path: '/v1/dialer/lists', summary: 'Add a dialer list', tag: 'dialer', auth: 'tenant', body: DS.DialerListCreate, responses: { 201: DS.DialerListView }, errors: [400, 401, 403, 404, 409, 422] },
   { method: 'patch', path: '/v1/dialer/lists/{id}', summary: 'Change a dialer list (If-Match)', tag: 'dialer', auth: 'tenant', body: DS.DialerListPatch, responses: { 200: DS.DialerListView }, errors: [400, 401, 403, 404, 409, 412, 422, 428] },
