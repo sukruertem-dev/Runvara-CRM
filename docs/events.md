@@ -46,7 +46,7 @@
 | `opportunity.won` / `.lost` | crm | reason | sözleşme önerisi, rapor |
 | `case.created` / `case.status_changed` | crm | priority, queueId | SLA, atama |
 | `record.merged` | crm | survivorId, mergedIds[] | arama, timeline taşıma |
-| `contact_point.changed` | crm | e164 (maskeli) | Data Servisi önbellek geçersiz kılma |
+| `contact_point.changed` | crm | e164 (maskeli, son dört hane) | Data Servisi önbellek geçersiz kılma (P10c'den beri yazılıyor) |
 | `sla.warning` / `sla.breached` / `sla.met` | automation_sla | milestone, targetAt | otomasyon, bildirim, eskalasyon |
 | `automation.run.failed` / `automation.run.halted` | automation_sla | ruleId, reason (depth/loop) | DLQ, Admin bildirimi |
 | `webhook.delivery_failed` / `webhook.disabled` | api_webhooks | subscriptionId, attempts | Admin bildirimi |
@@ -80,7 +80,7 @@
 | `telephony.reconciliation_completed` | call_center | created, corrected | rapor, audit |
 | `dialer.attempt.completed` / `dialer.campaign.finished` | dialer | outcome, blockedReason | kampanya raporu |
 | `qa.evaluation.completed` | call_qa | score | bildirim (temsilci) |
-| `dataservice.lookup.field_denied` | data_service | clientId, fields[] | audit |
+| `dataservice.lookup.field_denied` | data_service | fields[] (kaynak: istemci) | audit, webhook (SCN-20) |
 | `report.scheduled_sent` / `export.completed` | reporting_advanced | rows, watermark | audit |
 | `ai.summary.generated` / `ai.report.generated` / `ai.fallback_used` | ai_assistant | kind, status | bildirim, ölçüm |
 | `privacy.request_completed` | core | kind (export/erase) | audit |

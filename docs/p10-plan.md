@@ -146,3 +146,90 @@
 | Bağlantı kesilip geri gelince mutabakat eksik çağrıları tamamlar (kaos, AC-G7-7) | `call-center.int.test.ts` (kaos) |
 | Çağrı kaydı erişimi yetkiye bağlı ve denetimli (AC-G7-8, SCN-09) | `call-center.int.test.ts` |
 | Canlı izleme: politika, temsilciye bildirim, denetim (SCN-10) | `call-center.int.test.ts` |
+
+
+# P10c — Data Servisi ve Asterisk ARI
+
+## 17. Servis istemcisi (DS-03, DS-08)
+- `data_service_clients`: ad, anahtar (`fxds_<önek>_<sır>`, yalnızca SHA-256 özeti saklanır, bir kez gösterilir), kapsamlar (`lookup`, `routing`, `ingest`, `dialer_export`), segmentler, alanlar, IP izin listesi, isteğe bağlı mTLS sertifika parmak izi, dakikalık hız sınırı ve olay alma için bağlı santral.
+- İstemci kimliği `app.resolve_ds_client(hash)` ile, tenant bağlamından önce çözülür (B1 gibi). Çözüm 30 sn bellek içinde tutulur; iptal edilen anahtar en geç 30 sn içinde düşer.
+- mTLS: parmak izi sabitlenmiş istemci, sertifikasını TLS soketinde ya da güvenilen vekil başlığında (`DATASERVICE_CLIENT_CERT_HEADER`) göstermelidir; göstermezse 401 (B133).
+- Tenant askıda ya da `data_service` modülü kapalıysa istek işlenmez (404 `MODULE_DISABLED`).
+- Hız sınırı istemci başınadır (429 + `Retry-After`). Her istek `data_service_access_log`'a yazılır: uç nokta, numara özeti, sonuç, gecikme, dönen ve reddedilen alanlar. Yazma yanıt yolunu beklemez. Kayıtlar 90 gün tutulur (B136).
+- Yönetim (`/v1/dataservice-clients`, A36, yalnızca Admin): liste, oluşturma, düzenleme, anahtar yenileme, iptal, erişim kaydı ve kullanım (istek sayısı, isabet, p95 gecikme).
+
+## 18. Lookup ve yönlendirme (DS-01, DS-02, DS-04, DS-07)
+- `GET /dataservice/v1/lookup?phone=&fields=`: numara tenant ülkesine göre E.164'e çevrilir. İstemcinin segmentleriyle RLS altında kişi, firma ve aday eşleşir; ilk eşleşme döner, birden çoksa `ambiguous: true`.
+- Alan politikası (DS-04, B134): tenant ayarı `data_service.field_policy.allowed` en geniş kümedir; istemcinin alanları bunun alt kümesidir; etkin küme ikisinin kesişimidir.
+  - Varsayılan: `displayName`, `segment`, `priority`, `ownerExtension`, `openCaseCount`.
+  - Ek alanlar: `recordType`, `recordId`, `ownerName`, `accountName`, `openCaseSummary`, `preferredQueue`, `lastCallAt`.
+  - İzin dışı istenen alan dönmez; istek `field_denied` olarak kaydedilir ve `dataservice.lookup.field_denied` olayı yazılır (SCN-20).
+- Öncelik ve açık talep (B135): açık talep, kayda bağlı kapanmamış görevdir. Öncelik `high` olur: acil ya da yüksek öncelikli açık görev varsa veya B2C RFM `champions`/`loyal` ise. `hibernating` ise `low`, değilse `normal`.
+- Önbellek: Redis, 60 sn; bilinmeyen numara 15 sn. Anahtar tenant kuşağını içerir. Kişi, firma, aday, iletişim noktası, görev, müşteri ve birleştirme olayları kuşağı artırır; ilgili kayıtlar hemen tazelenir.
+- Gecikme: sunucu 120 ms'de cevap veremezse 504 + `Retry-After: 0`; santral varsayılan akışına düşer. Hedef p95 < 150 ms; ölçüm `docs/perf/p10-dataservice-lookup.md`.
+- `GET /dataservice/v1/routing?phone=`: `ownerExtension`, `segment`, `priority`, `preferredQueue` (sahibin ekibine bağlı kuyruk). Alan politikası burada da geçerlidir.
+
+## 19. Olay alma (DS-05)
+- `POST /dataservice/v1/events`: istemcinin bağlı santrali için normalize şema `flexa.telephony.v1` olayları. Gövde santralin webhook sırrıyla imzalıdır (`X-Flexa-Signature`). Gelen çağrının DID kuralı webhook ile aynıdır; çözülemeyen olay `telephony_unrouted_events`'e düşer.
+- `POST /dataservice/v1/cdr-imports`: NDJSON ya da CSV CDR, en çok 5 MB. İş kuyruğa alınır, 202 ile iş kimliği döner. Durum `GET /dataservice/v1/imports/{id}` ile sorulur.
+  - Kayıtlar mutabakatla aynı şekilde işlenir: eksik çağrı oluşturulur, bitişi eksik olan tamamlanır, elle kayıt birleştirilir.
+  - Her içe aktarma `telephony_reconciliations`'a `trigger = import` olarak yazılır. Aynı dosyayı tekrar göndermek bir şey eklemez.
+
+## 20. Arama listesi dışa aktarımı (DS-06)
+- `dialer_lists` (B137): ad, segment, etiketler, RFM segmentleri, isteğe bağlı ekip. Yönetim `/v1/dialer/lists`'tedir (`dialer.list.manage`, A34 satırı). Admin her listeyi, Yönetici kendi ekibinin listesini yönetir. Kampanya ve hız ayarı P11'de gelir.
+- `GET /dataservice/v1/dialer-lists/{id}/export?format=csv|json`:
+  - Telefonu olan kişileri verir; DNC'dekiler çıkarılır.
+  - B2C'de telefon rızası olmayanlar çıkarılır.
+  - Ekipli listede yalnızca ekip üyelerinin müşterileri yer alır.
+  - Çıktı arama saatlerini (gün, başlangıç, bitiş, saat dilimi) taşır. Alan politikası satırlara da uygulanır.
+  - Her dışa aktarma denetim kaydına (`dataservice.dialer_exported`) ve erişim kaydına yazılır.
+
+## 21. Sürüm ve sözleşme (DS-09)
+- `/dataservice/v1` ayrı OpenAPI belgesidir (`GET /dataservice/v1/openapi.json`). Belgenin kopyası `docs/api/dataservice-v1.openapi.json` olarak tutulur.
+- `scripts/check-dataservice-contract.mjs` üretilen belgeyi bu kopyayla karşılaştırır. Yol, alan ya da enum değeri kaldırılır veya zorunlu alan eklenirse başarısız olur; yalnızca ek değişikliğe izin verir. CI'da çalışır.
+- Sözleşme testleri her uç noktanın yanıtını sözleşme şemasıyla doğrular (`dataservice.int.test.ts`).
+
+## 22. Asterisk ARI (CC-02, B138, ADR-0027)
+- `AsteriskAriProvider` (`packages/telephony`), REST komutları:
+  - Sağlık: `GET /ari/asterisk/info`.
+  - Arama başlatma: `POST /ari/channels`. Önce temsilcinin dahilisi çalar, ardından giden bağlamla müşteri aranır. `channelId` bizim çağrı kimliğimizdir.
+  - Kapatma: `DELETE /ari/channels/{id}`.
+  - PCI duraklatma: `recordings/live/{ad}/pause`.
+  - Canlı izleme: snoop kanalı ve köprü; dinleme, fısıldama ya da katılma.
+  - Kayıt sesi: `recordings/stored/{ad}/file`.
+- Temsilci durum senkronu ve CDR çekme ARI'de yoktur (`CAPABILITY_UNSUPPORTED`). Asterisk CDR'ı Data Servisi `cdr-imports` ile gönderilir. Mutabakat bu sağlayıcıda CDR çekmeyi atlar.
+- Olay dönüştürücü (saf, durumlu): `subscribeAll` ARI olaylarını normalize şemaya çevirir.
+  - Çağrı kimliği: `linkedid`, yoksa ilk kanalın kimliği.
+  - Gelen çağrının hat kanalı `ringing` olayını üretir.
+  - `Dial` olayında `ANSWER` durumu `answered` olur; dahili, temsilci kanalının adından okunur.
+  - `ChannelHold` ve `ChannelUnhold` sırasıyla `held` ve `resumed` olur.
+  - Hat kanalının ya da ilk kanalın kapanması `ended` olur; neden kodu eşlenir.
+  - `RecordingFinished` olayı `recording.ready` olur.
+  - Olay kimliği deterministik özettir; tekrar gelen olay etkisizdir.
+- Kayıt: politika `record` açıksa ağ geçidi müşteri ve temsilci köprüye girince köprüyü `flexa-<çağrı>` adıyla kaydeder.
+- Ağ geçidi (ADR-0027): API sürecinde `AriGatewayService` çalışır.
+  - Her etkin ARI sağlayıcısı için Redis kirası (30 sn, 10 sn'de bir yenilenir) alınır. Kirayı alan süreç ARI WebSocket'ine bağlanır; böylece birden çok API kopyasında bağlantı tektir.
+  - Kopan bağlantı yeniden kurulur (1 sn'den 30 sn'ye üstel bekleme). Kira kaybedilirse bağlantı kapatılır.
+  - Olaylar webhook ile aynı hattan işlenir: DID ile tenant çözümü, idempotent kayıt, durumun yeniden türetilmesi.
+- Sağlayıcı ayarı: `kind = asterisk_ari`; temel adres, ARI kullanıcısı ve parolası (şifreli), uygulama adı, hat kanalı öneki, giden bağlam, dahili teknolojisi (`options`).
+- Simülatör: `AriSimulator` ARI REST'ini ve olay WebSocket'ini sunar; gelen arama, cevap, bekletme, kapanış, kayıt ve bağlantı kopması senaryolarını üretir.
+
+## 23. Ekranlar
+- Ayarlar → Data Servisi (`/settings/data-service`):
+  - istemci listesi; oluşturma (anahtar bir kez gösterilir), düzenleme, anahtar yenileme, iptal;
+  - tenant alan politikası;
+  - kullanım ve erişim kaydı (sonuç ve istemci filtresi).
+- Ayarlar → Telefoni: sağlayıcı türü seçimi; Asterisk alanları; ağ geçidi bağlantı durumu.
+- Arama listeleri (`/dialer`): liste oluşturma, düzenleme, silme; aranabilir kişi sayısı ve örnek.
+
+## 24. Kabul (P10c)
+| Kriter | Kanıt |
+|---|---|
+| Lookup p95 < 150 ms (DS-02) | `dataservice-lookup.perf.test.ts`, `docs/perf/p10-dataservice-lookup.md` |
+| Whitelist dışı alan dönmez, kaydedilir (SCN-20, DS-04) | `dataservice.int.test.ts` |
+| İstemci yalnızca kendi tenant'ı ve segmentlerini görür; iptal, IP, sertifika, kapsam, hız sınırı, modül kapısı (DS-03, DS-08) | `dataservice.int.test.ts` |
+| İmzalı olay ve CDR içe aktarma idempotent (DS-05) | `dataservice.int.test.ts` |
+| Arama listesi dışa aktarımı rıza ve DNC'ye uyar (DS-06, AC-G7-5) | `dataservice.int.test.ts` |
+| Sözleşme yalnızca ek değişiklik alır (DS-09) | `check-dataservice-contract.mjs`, sözleşme testleri |
+| Asterisk: gelen arama → ekran açma → görüşme → kayıt → aktivite; giden arama; bağlantı kopup gelince yeniden bağlanma; tek bağlantı (CC-02) | `telephony.test.ts`, `asterisk.int.test.ts` |
+| Yönetim ekranları | `data-service.spec.ts` |
