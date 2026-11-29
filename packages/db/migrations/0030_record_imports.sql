@@ -49,6 +49,16 @@ CREATE TABLE record_import_errors (
   FOREIGN KEY (tenant_id, import_id) REFERENCES record_imports (tenant_id, id) ON DELETE CASCADE
 );
 
+-- A data row written by a run, in the same transaction as the record: a run taken over after a crash skips it.
+CREATE TABLE record_import_rows (
+  tenant_id uuid NOT NULL REFERENCES tenants (id),
+  import_id uuid NOT NULL,
+  line      integer NOT NULL,
+  outcome   text NOT NULL CHECK (outcome IN ('created', 'updated')),
+  PRIMARY KEY (tenant_id, import_id, line),
+  FOREIGN KEY (tenant_id, import_id) REFERENCES record_imports (tenant_id, id) ON DELETE CASCADE
+);
+
 -- Imports to work on, of every tenant: queued, or running with a lease not renewed for 10 minutes.
 CREATE FUNCTION app.record_imports_due(p_limit integer) RETURNS TABLE (tenant_id uuid, id uuid)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
@@ -71,7 +81,7 @@ GRANT EXECUTE ON FUNCTION app.record_imports_expired(integer, integer) TO flexa_
 DO $$
 DECLARE t text;
 BEGIN
-  FOREACH t IN ARRAY ARRAY['record_imports', 'record_import_errors'] LOOP
+  FOREACH t IN ARRAY ARRAY['record_imports', 'record_import_errors', 'record_import_rows'] LOOP
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
     EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY', t);
     EXECUTE format('CREATE POLICY tenant_isolation ON %I AS RESTRICTIVE USING (tenant_id = app.tenant_id()) WITH CHECK (tenant_id = app.tenant_id())', t);

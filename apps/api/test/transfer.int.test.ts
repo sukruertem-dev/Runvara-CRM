@@ -102,10 +102,12 @@ describe('imports (AC-F7-3)', () => {
     lines.push(`Üçüncü;Kopya;kopya.${tag}@ornek.test;;b2b;;`);
     lines.push(`Sahipsiz;Kişi;sahipsiz.${tag}@ornek.test;;b2b;yok@ornek.test;`);
     lines.push(`Sahipli;Kişi;sahipli.${tag}@ornek.test;0532 111 22 33;b2b;${rep.email};"not; noktalı virgüllü"`);
+    // A record for someone else: the record API refuses it (the dry run must say so too, not only the run).
+    lines.push(`Başkası;Kişi;baskasi.${tag}@ornek.test;;b2b;${admin.email};`);
     for (let i = 0; i < 2000; i++) lines.push(`Kişi${String(i)};Toplu${tag};toplu${String(i)}.${tag}@ornek.test;;b2b;;`);
     const file = lines.join('\r\n');
     const up = ok(await (async () => { const r = await raw(rep.c, 'POST', `/v1/imports?type=contact&name=${encodeURIComponent('kişiler.csv')}`, file, 'text/csv'); return { status: r.status, body: r.json, headers: r.headers, cookies: [] }; })(), 201);
-    expect(up).toMatchObject({ type: 'contact', format: 'csv', status: 'uploaded', total: 2006, headers: ['Ad', 'Soyad', 'E-posta', 'Telefon', 'Segment', 'Sahip', 'Notlar'] });
+    expect(up).toMatchObject({ type: 'contact', format: 'csv', status: 'uploaded', total: 2007, headers: ['Ad', 'Soyad', 'E-posta', 'Telefon', 'Segment', 'Sahip', 'Notlar'] });
     expect(up.mapping).toEqual({ 0: 'firstName', 1: 'lastName', 2: 'email', 3: 'phone', 4: 'segments', 5: 'owner', 6: 'descriptionText' });
     const id = String(up.id);
     const mapping = up.mapping as Record<string, string>;
@@ -113,13 +115,13 @@ describe('imports (AC-F7-3)', () => {
     // Dry run: everything checked, nothing written.
     ok(await rep.c.post(`/v1/imports/${id}/dry-run`, { mapping, duplicatePolicy: 'skip' }), 202);
     const dry = await until(rep.c, id, ['validated', 'failed']);
-    expect(dry).toMatchObject({ status: 'validated', processed: 2006, created: 2002, skipped: 2, failed: 2 });
+    expect(dry).toMatchObject({ status: 'validated', processed: 2007, created: 2002, skipped: 2, failed: 3 });
     expect((await sql(`SELECT count(*)::int AS n FROM contacts WHERE tenant_id = $1 AND last_name = $2`, [admin.tenantId, `Toplu${tag}`]))[0]?.n).toBe(0);
 
     // The run: created with the rep's rights and through the record API (owner, contact points, timeline).
     ok(await rep.c.post(`/v1/imports/${id}/run`, { mapping, duplicatePolicy: 'skip' }), 202);
     const done = await until(rep.c, id, ['done', 'failed']);
-    expect(done).toMatchObject({ status: 'done', processed: 2006, created: 2002, skipped: 2, failed: 2, dryRun: { created: 2002, failed: 2 } });
+    expect(done).toMatchObject({ status: 'done', processed: 2007, created: 2002, skipped: 2, failed: 3, dryRun: { created: 2002, failed: 3 } });
     expect((await sql(`SELECT count(*)::int AS n FROM contacts WHERE tenant_id = $1 AND last_name = $2`, [admin.tenantId, `Toplu${tag}`]))[0]?.n).toBe(2000);
     const [owned] = await sql(`SELECT c.owner_user_id, c.description_text, (SELECT count(*)::int FROM contact_points p WHERE p.owner_id = c.id) AS points
       FROM contacts c WHERE tenant_id = $1 AND first_name = 'Sahipli'`, [admin.tenantId]);
@@ -128,7 +130,7 @@ describe('imports (AC-F7-3)', () => {
 
     // Bad rows with the line the file shows (header = line 1).
     const errors = await raw(rep.c, 'GET', `/v1/imports/${id}/errors.csv`);
-    expect(parseCsv(errors.text).slice(1)).toEqual([['3', 'email', expect.any(String)], ['6', 'owner', `yok@ornek.test is not a member of the workspace`]]);
+    expect(parseCsv(errors.text).slice(1)).toEqual([['3', 'email', expect.any(String)], ['6', 'owner', `yok@ornek.test is not a member of the workspace`], ['8', 'row', expect.stringMatching(/^FORBIDDEN/)]]);
 
     // A second file with `update`: the existing record changes, nothing is added.
     const upd = ok(await (async () => { const r = await raw(rep.c, 'POST', '/v1/imports?type=contact&name=guncelle.csv', `Ad,Soyad,E-posta,Unvan\nKişi0,Toplu${tag},toplu0.${tag}@ornek.test,Müdür\n`, 'text/csv'); return { status: r.status, body: r.json, headers: r.headers, cookies: [] }; })(), 201);
@@ -157,27 +159,34 @@ describe('imports (AC-F7-3)', () => {
     expect((await raw(rep.c, 'POST', '/v1/imports?type=contact&name=a.csv', 'Ad', 'text/csv')).json.code).toBe('VALIDATION_FAILED');
   });
 
-  it('a run left by a dead process is taken up where it stopped, without writing a row twice', async () => {
+  it('a run that dies mid-chunk is taken over without writing a committed row again (even with duplicates allowed)', async () => {
     const admin = await setup();
     const tag = uniq('r').replace(/[^a-z0-9]/g, '').slice(-6);
     const lines = ['firstName,lastName,email', ...Array.from({ length: 1200 }, (_, i) => `K${String(i)},Devam${tag},devam${String(i)}.${tag}@ornek.test`)];
     const up = await raw(admin.c, 'POST', '/v1/imports?type=contact&name=devam.csv', lines.join('\n'), 'text/csv');
     const id = String(up.json.id);
+    type Internals = { process: RecordImportService['process']; sweep: RecordImportService['sweep']; write: (...a: unknown[]) => Promise<void> };
+    const svc = h.app.get<RecordImportService, Internals>(RecordImportService);
     // Queued without starting it here.
-    const svc = h.app.get(RecordImportService);
-    const original = svc.process.bind(svc);
+    const process = svc.process.bind(svc);
     svc.process = () => Promise.resolve();
     ok(await admin.c.post(`/v1/imports/${id}/run`, { mapping: up.json.mapping, duplicatePolicy: 'create' }), 202);
-    svc.process = original;
-    // The state a run leaves when its process dies after the first chunk: running, lease expired, resume point 500
-    // (rows 2..501 of the file written by that run).
-    await sql(`UPDATE record_imports SET status = 'running', next_row = 500, processed = 500, created = 500, started_at = now() - interval '11 minutes', finished_at = NULL WHERE id = $1`, [id]);
+    svc.process = process;
+    // The first run writes 300 rows (each committed with its marker), then its process stops answering.
+    const write = svc.write.bind(svc);
+    let calls = 0;
+    svc.write = (...args: unknown[]) => { calls += 1; return calls <= 300 ? write(...args) : new Promise<void>(() => undefined); };
+    void svc.process(admin.tenantId, id);
+    const count = async () => (await sql(`SELECT count(*)::int AS n FROM contacts WHERE tenant_id = $1 AND last_name = $2`, [admin.tenantId, `Devam${tag}`]))[0]?.n;
+    for (let i = 0; i < 200 && (await count()) !== 300; i++) await new Promise((r) => setTimeout(r, 50));
+    expect(await count()).toBe(300);
+    expect((await sql(`SELECT next_row FROM record_imports WHERE id = $1`, [id]))[0]?.next_row).toBe(0);
+    // Its lease runs out; another run takes over from the resume point (0) and skips the 300 committed rows.
+    svc.write = write;
+    await sql(`UPDATE record_imports SET started_at = now() - interval '11 minutes' WHERE id = $1`, [id]);
     expect(await svc.sweep()).toBeGreaterThanOrEqual(1);
     expect(await until(admin.c, id, ['done', 'failed'])).toMatchObject({ status: 'done', processed: 1200, created: 1200 });
-    // Only the rows after the resume point were written by the run that took over.
-    expect((await sql(`SELECT count(*)::int AS n FROM contacts WHERE tenant_id = $1 AND last_name = $2`, [admin.tenantId, `Devam${tag}`]))[0]?.n).toBe(700);
-    expect((await sql(`SELECT count(*)::int AS n FROM contacts WHERE tenant_id = $1 AND first_name = 'K499' AND last_name = $2`, [admin.tenantId, `Devam${tag}`]))[0]?.n).toBe(0);
-    // The dead run never counted here (it was stopped before claiming): the sweep's take-over is the first try.
-    expect((await sql(`SELECT attempts FROM record_imports WHERE id = $1`, [id]))[0]?.attempts).toBe(1);
+    expect(await count()).toBe(1200);
+    expect((await sql(`SELECT count(DISTINCT first_name)::int AS n FROM contacts WHERE tenant_id = $1 AND last_name = $2`, [admin.tenantId, `Devam${tag}`]))[0]?.n).toBe(1200);
   });
 });

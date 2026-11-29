@@ -40,6 +40,8 @@ const STALE_SEC = 600;
 const PATCH = { contact: ContactPatch, account: AccountPatch, lead: LeadPatch } as const;
 const iso = (v: string | null): string | null => (v ? new Date(v).toISOString() : null);
 type Outcome = { kind: 'created' | 'updated' | 'skipped' | 'failed'; errors: RowError[] };
+/** Thrown to roll a dry run's write back once the record API accepted it. */
+class DryRunRollback extends Error {}
 
 @Injectable()
 export class RecordImportService {
@@ -195,13 +197,17 @@ export class RecordImportService {
         const current = (await this.db.withTenant(sys, async (tx) => (await tx.execute<{ status: string }>(sql`SELECT status FROM record_imports WHERE id = ${id}`)).rows[0]?.status));
         if (current === 'cancelled') return;
         const chunk = rows.slice(start, start + CHUNK);
+        // Rows of this chunk a dead run already wrote (their marker committed with the record).
+        const done = dry ? new Map<number, 'created' | 'updated'>() : new Map((await this.db.withTenant(sys, async (tx) => (await tx.execute<{ line: number; outcome: 'created' | 'updated' }>(sql`
+          SELECT line, outcome FROM record_import_rows WHERE import_id = ${id} AND line >= ${start} AND line < ${start + chunk.length}`)).rows)).map((m) => [m.line, m.outcome]));
         const outcomes: Outcome[] = new Array<Outcome>(chunk.length);
         let next = 0;
         await Promise.all(Array.from({ length: CONCURRENCY }, async () => {
           while (next < chunk.length) {
             const i = next;
             next += 1;
-            outcomes[i] = await this.row(t, r, chunk[i] ?? [], owners, seen, dry);
+            const was = done.get(start + i);
+            outcomes[i] = was ? { kind: was, errors: [] } : await this.row(t, r, start + i, chunk[i] ?? [], owners, seen, dry);
           }
         }));
         const counts = { created: 0, updated: 0, skipped: 0, failed: 0 };
@@ -258,7 +264,21 @@ export class RecordImportService {
     return d ?? null;
   }
 
-  private async row(t: TenantRequestContext, r: Row, cells: readonly string[], owners: Map<string, string>, seen: Set<string>, dry: boolean): Promise<Outcome> {
+  /** One row through the record API in one transaction with its marker (the resume point cannot replay it). A dry
+   *  run takes the same path, every check of the record API included, and rolls the transaction back. */
+  private async write(t: TenantRequestContext, r: Row, line: number, dry: boolean, outcome: 'created' | 'updated', fn: (tx: Db) => Promise<void>): Promise<void> {
+    try {
+      await this.db.withTenant(dbCtx(t), async (tx) => {
+        await fn(tx);
+        if (dry) throw new DryRunRollback();
+        await tx.execute(sql`INSERT INTO record_import_rows (tenant_id, import_id, line, outcome) VALUES (${t.tenant.id}, ${r.id}, ${line}, ${outcome})`);
+      });
+    } catch (e) {
+      if (!(e instanceof DryRunRollback)) throw e;
+    }
+  }
+
+  private async row(t: TenantRequestContext, r: Row, line: number, cells: readonly string[], owners: Map<string, string>, seen: Set<string>, dry: boolean): Promise<Outcome> {
     const built = buildRow(r.type, cells, r.mapping);
     const errors = [...built.errors];
     if (built.ownerEmail) {
@@ -282,11 +302,11 @@ export class RecordImportService {
         const allowed = Object.keys(PATCH[r.type].shape);
         const patch = Object.fromEntries(Object.entries(built.body).filter(([k]) => allowed.includes(k) && k !== 'segments' && k !== 'segment'));
         if (Object.keys(patch).length === 0) return { kind: 'skipped', errors: [] };
-        if (!dry) await this.crm.patch(t, r.type, dup.id, dup.version, patch);
+        await this.write(t, r, line, dry, 'updated', (tx) => this.crm.patchIn(tx, t, r.type, dup.id, patch));
         return { kind: 'updated', errors: [] };
       }
       if (inFile) return { kind: 'skipped', errors: [] };
-      if (!dry) await this.crm.create(t, r.type, built.body);
+      await this.write(t, r, line, dry, 'created', async (tx) => { await this.crm.insert(tx, t, r.type, built.body); });
       return { kind: 'created', errors: [] };
     } catch (e) {
       // The plan's record quota is the same for every remaining row: the import stops there (rows written stay).

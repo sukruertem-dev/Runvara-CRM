@@ -10,6 +10,8 @@ import { dbCtx, type TenantRequestContext } from '../../common/request-context';
 import { DB } from '../../infra/tokens';
 import { CrmService } from '../crm/crm.service';
 import { isCrmType, type CrmType } from '../crm/crm-objects';
+import { hiddenFields } from '../../common/record-access';
+import { loadFieldDefs } from '../tasks/task-fields';
 import { TaskListService } from '../tasks/task-list.service';
 
 // P11a (docs/p11-plan.md §2): a list exported as CSV or XLSX. The rows are the list's own (same RQL filter, record
@@ -66,7 +68,12 @@ export class DataExportService {
     authorize(t, 'reports.export');
     const base: ListQuery = { ...(query.q ? { q: query.q } : {}), ...(query.sort ? { sort: query.sort } : {}), ...(query.fields ? { fields: query.fields } : {}), limit: String(PAGE) };
     const first = await this.page(t, type, base);
-    const columns = [...new Set(first.data.flatMap((v) => Object.keys(flatten(v))))];
+    // Every custom field the caller may see is a column, filled or not on the first page (a field set only on later
+    // records must not drop out of the file).
+    const hidden = hiddenFields(t, type);
+    const defs = await this.db.withTenant(dbCtx(t), (tx) => loadFieldDefs(tx, type));
+    const customCols = defs.filter((d) => !hidden.has(`custom.${d.key}`)).map((d) => `custom.${d.key}`);
+    const columns = [...new Set([...first.data.flatMap((v) => Object.keys(flatten(v))).filter((c) => !c.startsWith('custom.')), ...customCols])];
     const out = new PassThrough();
     const xlsx = query.format === 'xlsx' ? new XlsxWriter((b) => { out.write(b); }, type) : null;
     const stamp = new Date().toISOString().slice(0, 10);

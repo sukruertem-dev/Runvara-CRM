@@ -125,6 +125,8 @@ export class SearchService {
     const out: Hit[] = [];
     for (const type of types) {
       if (type !== 'contact' && type !== 'account' && type !== 'lead') continue;
+      // Field-level security: hidden contact points are neither shown nor searched (as on the lists, customer-mask.ts).
+      if (hiddenFields(t, type).has('contactPoints')) continue;
       const owners = (await tx.execute<{ id: string }>(sql`
         SELECT DISTINCT owner_id::text AS id FROM contact_points WHERE owner_type = ${type}
           AND (${email ? sql`lower(value) = ${email}` : sql`FALSE`} OR ${phone ? sql`e164 = ${phone}` : sql`FALSE`}) LIMIT 50`)).rows.map((r) => r.id);
