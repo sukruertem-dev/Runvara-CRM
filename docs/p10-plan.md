@@ -76,3 +76,73 @@
 | DID tenant'ı belirler; gövdedeki sahte tenant etkisiz (AC-G7-3) | `telephony.int.test.ts` |
 | Yetkisiz segmentten arayanda kayıt bilgisi yok (AC-G7-4) | `telephony.int.test.ts` |
 | Rızasız ya da DNC müşteriye giden arama engellenir (AC-G7-5) | `telephony.int.test.ts`, `calls.spec.ts` |
+
+
+# P10b — çağrı merkezi işlemleri
+
+## 8. Görüşme sonucu (CC-08, CC-09)
+- Sonuç kodları tenant ayarıdır: `call_center.dispositions`. Her kodun bir etiketi vardır. Kod not isteyebilir ve ardından takip görevi ya da geri arama planlatabilir.
+- `POST /v1/calls/{id}/wrap-up`: kod, not ve gerekiyorsa geri arama zamanı. Kaydı çağrının temsilcisi yapar; tüm çağrıları kapsamında tutan biri de yapabilir.
+- Bir çağrının sonucu bir kez kaydedilir (`ALREADY_WRAPPED`).
+- Not, yorumlarla aynı biçimde sunucuda işlenir. Bahsetme (mention) yalnızca çağrı bir müşteri kaydına bağlıysa yapılabilir; bahsedilen kişi o kaydı okuyabiliyorsa bildirim alır.
+- Görev oluşturan kod yalnızca görev oluşturabilen kişiye sunulur (B128).
+- Zaman çizelgesindeki çağrı satırı kodu, etiketi ve notu çağrının kendisinden okur.
+
+## 9. Temsilci durumu (CC-10)
+- Durumlar: `offline`, `ready`, `on_call`, `wrap_up`, `break` (mola nedeniyle).
+  - Çağrı cevaplanınca `on_call`, bitince `wrap_up` olur.
+  - Sonuç kaydedilince ya da `wrapUpSeconds` dolunca `ready` olur. `wrapUpSeconds` 0 ise kayıt beklenir.
+- Temsilci kendi durumunu hazır, mola (ayardaki nedenlerden biri) ya da çevrimdışı yapar. Görüşmedeyken değiştiremez (`AGENT_ON_CALL`).
+- Santralle iki yönlü senkron:
+  - Buradaki değişiklik santrale gönderilir. Santral almazsa durum burada yine değişir ve temsilciye söylenir.
+  - Santralin bildirdiği durum da buraya yansır.
+- Her değişiklik geçmişe yazılır; kaynağı temsilci, çağrı, santral ya da zamanlayıcıdır.
+
+## 10. Geri arama (CC-11)
+- Geri arama görüşme sonucundan ya da kayıttan planlanır.
+- Zamanı gelince:
+  - Sahibi müsaitse (hazır, görüşmede ya da görüşme sonrası) hatırlatma alır.
+  - Molada ya da çevrimdışıysa geri arama kuyruğa düşer ve hazır temsilcilere duyurulur.
+- Kuyruktan bir temsilci üstlenir; aynı anda üstlenmeye çalışan diğerine 409 döner.
+
+## 11. Ses kaydı (CC-12)
+- Santral kaydın bittiğini bildirir. Ses alınır, tenant anahtarıyla şifrelenir ve nesne deposuna şifreli metin olarak yazılır.
+- Saklama süresi `call_center.recording_policy.retentionDays` ile belirlenir; süresi dolan kayıt silinir, satırı kanıt olarak kalır.
+- Dinleme A30 kuralıyla açılır ve politikası kapalıyken kayıt yokmuş gibi davranılır (404, SCN-09):
+  - `listenTeam`: Yönetici kendi ekibinin, Admin tüm kayıtları dinleyebilir.
+  - `listenOwn`: temsilci kendi görüşmelerini dinleyebilir.
+- Dinleme bağlantısı beş dakikalıktır, dinleyene bağlıdır ve tenant anahtarıyla imzalıdır. Her bağlantı `recording.accessed` olarak denetim kaydına yazılır.
+- PCI: temsilci süren görüşmesinin kaydını duraklatır ve sürdürür; aralıklar kayıtla birlikte saklanır.
+
+## 12. Canlı izleme (CC-13)
+- Yalnızca `call_center.monitoring_policy.enabled` açıkken mümkündür (A31; varsayılan kapalı). Kapsam: Yönetici ekibini, Admin herkesi izleyebilir.
+- Yönetici kendi dahilisiyle dinler, fısıldar ya da görüşmeye katılır.
+- Temsilci anında haberdar edilir (`call.monitored`); oturum denetim kaydına yazılır.
+- Canlı pano (`/wallboard`): kapsamdaki temsilcilerin durumu, süren görüşmesi ve izleyenler. Kuyruk metrikleri P11'de gelir.
+
+## 13. Mutabakat (CC-21)
+- Santralin çağrı kayıtları (CDR) son başarılı mutabakattan 10 dakika geriye giden bir pencereyle alınır.
+  - Bizde olmayan çağrı oluşturulur (`source = reconciliation`).
+  - Bizde bitişi eksik olan çağrı tamamlanır.
+  - Elle kaydedilmiş çağrı santral kaydıyla birleştirilir (§14).
+  - Süresi 5 saniyeden fazla farklı olan çağrı raporlanır (B131).
+- Yalnızca eksik olaylar eklenir; alınmış olaylar doğru kabul edilir.
+- Her çalışma `telephony_reconciliations` tablosuna yazılır ve tekrar çalıştırmak bir şey eklemez.
+
+## 14. Bağlantı kopması
+- Sağlayıcının sağlık denetimi her dakika yapılır.
+  - Bağlantı kopunca temsilcilere haber verilir; tüm sağlayıcılar koptuysa elle kayıt modu açılır.
+  - Bağlantı gelince mutabakat hemen çalışır; bağlantı sürdükçe 15 dakikada bir çalışır.
+- Elle kayıt (`POST /v1/calls/manual`) yalnızca bu modda yapılabilir (`MANUAL_MODE_OFF`).
+- Elle kaydedilen çağrı, aynı temsilci ya da aynı müşteri numarasıyla ve ±2 dakika içinde başlayan santral kaydıyla birleştirilir. Sonucu ve notu korunur; zaman çizelgesine bir kez yazılır.
+
+## 15. Politikalar
+- A30 ve A31 politikaları (`recording_listen_enabled`, `recording_listen_own_enabled`, `live_monitoring_enabled`) artık sabit varsayılan değildir; tenant ayarından okunur ve `can()` bu değerlere göre karar verir (B129).
+
+## 16. Kabul (P10b)
+| Kriter | Kanıt |
+|---|---|
+| Gelen arama → ekran açma → görüşme → sonuç kodu → aktivite (AC-G7-1) | `call-center.spec.ts`, `call-center.int.test.ts` |
+| Bağlantı kesilip geri gelince mutabakat eksik çağrıları tamamlar (kaos, AC-G7-7) | `call-center.int.test.ts` (kaos) |
+| Çağrı kaydı erişimi yetkiye bağlı ve denetimli (AC-G7-8, SCN-09) | `call-center.int.test.ts` |
+| Canlı izleme: politika, temsilciye bildirim, denetim (SCN-10) | `call-center.int.test.ts` |
