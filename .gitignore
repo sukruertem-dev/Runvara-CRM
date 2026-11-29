@@ -8,6 +8,7 @@ generated/
 .env
 .env.*
 !.env.example
+!.env.production.example
 playwright-report/
 test-results/
 blob-report/
