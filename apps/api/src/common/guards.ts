@@ -1,5 +1,5 @@
+import { loadEnabledPolicies } from './policies';
 import { Inject, Injectable, type CanActivate, type ExecutionContext } from '@nestjs/common';
-import { defaultEnabledPolicies } from '@flexa/authz';
 import { and, eq, isNull, schema, sql, type DbHandle } from '@flexa/db';
 import { effectiveLimits, isPlanId, moduleForPath } from '@flexa/modules';
 import { sha256, type TokenSigner } from '@flexa/security';
@@ -85,7 +85,8 @@ export async function buildTenantContext(db: DbHandle, principal: Principal & { 
     const plan = (await tx.execute<{ plan_id: string; add_ons: string[]; limit_overrides: Record<string, unknown>; trial_ends_at: Date | string | null }>(
       sql`SELECT plan_id, add_ons, limit_overrides, trial_ends_at FROM tenant_plans`)).rows[0];
     const access = await loadAccess(tx, principal.userId);
-    return { membership, tenant, plan, roleKeys: roles.rows.map((r) => r.key), modules: modules.map((m) => m.id), ...access };
+    const policies = await loadEnabledPolicies(tx);
+    return { membership, tenant, plan, roleKeys: roles.rows.map((r) => r.key), modules: modules.map((m) => m.id), policies, ...access };
   });
   const support = principal.support;
   // A support session has no membership: it acts with Admin read scope, narrowed to the granted modules.
@@ -110,7 +111,7 @@ export async function buildTenantContext(db: DbHandle, principal: Principal & { 
       enabledModules: new Set(['core', ...loaded.modules.filter((m) => !support || support.modules.length === 0 || support.modules.includes(m))]),
       authzVersion: loaded.membership?.authzVersion ?? 0,
       tenantAuthzEpoch: t.authzEpoch,
-      enabledPolicies: defaultEnabledPolicies(),
+      enabledPolicies: loaded.policies,
       overrides: loaded.overrides,
     },
     segments: effectiveSegments(support ? ['b2b', 'b2c'] : loaded.grantedSegments, tenant.salesMode, segmentHeader),

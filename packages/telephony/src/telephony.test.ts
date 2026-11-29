@@ -7,7 +7,7 @@ import { WebhookCcaasProvider } from './webhook-ccaas';
 const provider = new WebhookCcaasProvider({ baseUrl: 'http://127.0.0.1:1/', accountId: 'a', apiToken: 't' });
 const sim = new Simulator({ secret: 's', post: () => Promise.resolve(200) });
 const normalize = (events: SimCallback[], receivedLagSec = 0) =>
-  events.flatMap((e) => provider.parseWebhook(e, new Date(new Date(e.Timestamp).getTime() + receivedLagSec * 1000)));
+  events.flatMap((e) => provider.parseWebhook(e, new Date(new Date(e.Timestamp).getTime() + receivedLagSec * 1000)).calls);
 
 function scenario() {
   const c = sim.incoming({ from: '+905321112233', did: '+902123334455', agent: '101', queue: 'satis' }, Date.parse('2026-11-28T09:00:00Z'));
@@ -68,11 +68,57 @@ describe('webhook contract', () => {
   });
 
   it('a tenant id in the body is dropped; a resend without an event id is the same event', () => {
-    const [e] = provider.parseWebhook({ CallSid: 'CA1', CallStatus: 'ringing', Direction: 'inbound', From: '+905321112233', To: '+902123334455', Timestamp: '2026-11-28T09:00:00Z', tenantId: 'evil' }, new Date());
+    const [e] = provider.parseWebhook({ CallSid: 'CA1', CallStatus: 'ringing', Direction: 'inbound', From: '+905321112233', To: '+902123334455', Timestamp: '2026-11-28T09:00:00Z', tenantId: 'evil' }, new Date()).calls;
     expect(e?.raw).not.toHaveProperty('tenantId');
     expect(e).not.toHaveProperty('tenantId');
     const again = provider.parseWebhook({ CallSid: 'CA1', CallStatus: 'ringing', Direction: 'inbound', From: '+905321112233', To: '+902123334455', Timestamp: '2026-11-28T09:00:00Z' }, new Date());
-    expect(again[0]?.providerEventId).toBe(e?.providerEventId);
+    expect(again.calls[0]?.providerEventId).toBe(e?.providerEventId);
     expect(() => provider.parseWebhook({ CallSid: 'CA1' }, new Date())).toThrow();
+  });
+
+  it('recording and agent status callbacks, alone or in a batch', () => {
+    const parsed = provider.parseWebhook({ events: [
+      { RecordingSid: 'RE1', CallSid: 'CA1', RecordingStatus: 'completed', RecordingDuration: 42, Timestamp: '2026-11-29T09:00:00Z' },
+      { AgentExtension: '101', AgentStatus: 'break', BreakReason: 'Yemek', Timestamp: '2026-11-29T09:01:00Z' },
+      { CallSid: 'CA1', CallStatus: 'completed', Direction: 'inbound', From: '+905321112233', To: '+902123334455', Timestamp: '2026-11-29T09:00:00Z' },
+    ] }, new Date());
+    expect(parsed.recordings).toEqual([expect.objectContaining({ providerCallId: 'CA1', recordingRef: 'RE1', durationSec: 42 })]);
+    expect(parsed.agents).toEqual([expect.objectContaining({ agentExtension: '101', state: 'break', reason: 'Yemek' })]);
+    expect(parsed.calls).toHaveLength(1);
+  });
+});
+
+describe('simulator command side (P10b)', () => {
+  it('CDR from every call played, lost callbacks included; recordings; agent status; offline health', async () => {
+    const posted: string[] = [];
+    const s = new Simulator({ secret: 's', post: (body) => { posted.push(body); return Promise.resolve(202); } });
+    const base = await s.listen();
+    const p = new WebhookCcaasProvider({ baseUrl: base, accountId: 'a', apiToken: 't' });
+    try {
+      const start = Date.parse('2026-11-29T09:00:00Z');
+      const c = s.incoming({ from: '+905321112233', did: '+902123334455', agent: '101' }, start);
+      await c.ring();
+      s.offline = true;
+      expect(await c.answer(5)).toEqual([0]);
+      await c.end(40);
+      expect(await p.health()).toMatchObject({ ok: false });
+      s.offline = false;
+      expect(posted).toHaveLength(1);
+      const cdr = await p.fetchCdr(new Date(start - 60_000), new Date(start + 60_000));
+      expect(cdr).toEqual([expect.objectContaining({ providerCallId: c.sid, direction: 'in', answeredAt: '2026-11-29T09:00:05.000Z', endedAt: '2026-11-29T09:00:45.000Z', durationSec: 40, cause: 'completed', agentExtension: '101' })]);
+      expect(await p.fetchCdr(new Date(start + 60_000), new Date(start + 120_000))).toEqual([]);
+      const rec = await c.recorded(Buffer.from('audio-bytes'), 40);
+      expect(await p.fetchRecording(rec.sid)).toMatchObject({ ok: true, mime: 'audio/mpeg', audio: Buffer.from('audio-bytes') });
+      expect(await p.setAgentState('101', 'break', 'Yemek')).toEqual({ ok: true });
+      expect(await p.setRecording(c.sid, 'pause')).toEqual({ ok: true });
+      expect(await p.monitor(c.sid, 'whisper', '200')).toEqual({ ok: true });
+      expect(s.commands.filter((x) => x.method === 'POST').map((x) => [x.path, x.body])).toEqual([
+        ['/Agents/101/Status', { Status: 'break', Reason: 'Yemek' }],
+        [`/Calls/${c.sid}/Recording`, { Action: 'pause' }],
+        [`/Calls/${c.sid}/Monitor`, { Mode: 'whisper', Extension: '200' }],
+      ]);
+    } finally {
+      await s.close();
+    }
   });
 });

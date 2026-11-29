@@ -1,3 +1,4 @@
+import { settingValue } from '../telephony/settings';
 import { Inject, Injectable } from '@nestjs/common';
 import { recordScope, type RecordResource } from '@flexa/authz';
 import type { ActivityLogCreate, CommentCreate, CommentPatch, z } from '@flexa/contracts';
@@ -62,7 +63,7 @@ export class RecordsService {
           -- A call entry is written once; events arriving later (a late hold, a late ring) change the call, not the
           -- entry, so its figures are read from the call itself.
           CASE WHEN c.id IS NULL THEN e.data ELSE e.data || jsonb_build_object('cause', c.cause, 'durationSec', c.duration_sec, 'talkSec', c.talk_sec,
-            'heldSec', c.held_sec, 'at', c.ended_at) END AS data, e.occurred_at
+            'heldSec', c.held_sec, 'at', c.ended_at, 'disposition', c.disposition_code, 'note', c.wrap_note_text) END AS data, e.occurred_at
         FROM activity_events e LEFT JOIN users u ON u.id = e.actor_id
           LEFT JOIN calls c ON e.kind = 'call_log' AND c.id::text = e.data->>'callId'
         WHERE e.record_type = ${type} AND e.record_id = ${id}
@@ -74,6 +75,13 @@ export class RecordsService {
       // An anonymized customer (KVKK): what changed is still shown, the old values are not.
       const erased = type === 'contact' && ((await tx.execute(sql`SELECT 1 FROM contacts WHERE id = ${id} AND anonymized_at IS NOT NULL`)).rowCount ?? 0) > 0;
       const rows = r.rows.slice(0, limit);
+      // A call's outcome code is shown by the workspace's label for it (P10b wrap-up).
+      const labels = rows.some((e) => e.kind === 'call_log' && typeof e.data.disposition === 'string')
+        ? new Map(((await settingValue(tx, 'call_center.dispositions')) as unknown as { codes: { code: string; label: string }[] }).codes.map((c) => [c.code, c.label]))
+        : null;
+      for (const e of rows) {
+        if (labels && e.kind === 'call_log' && typeof e.data.disposition === 'string') e.data = { ...e.data, dispositionLabel: labels.get(e.data.disposition) ?? e.data.disposition };
+      }
       const data = rows.flatMap((e) => {
         const diff = Object.fromEntries(Object.entries(e.diff).filter(([k]) => !hidden.has(k)).map(([k, v]) => [k, erased ? { from: null, to: null } : v]));
         if (e.kind === 'field_changed' && Object.keys(diff).length === 0) return [];

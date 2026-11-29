@@ -4,13 +4,18 @@ import type { AddressInfo } from 'node:net';
 import { signBody } from './signature';
 
 // The fake PBX (ADR-0015 §7): it plays call scenarios as signed webhook callbacks of the CCaaS contract and answers
-// its commands (health, originate, hangup). Duplicates, out-of-order delivery and lost events can be injected. Used by
-// the integration and E2E tests and for demos; it holds no state beyond what a test asks of it.
+// its commands (health, originate, hangup, agent status, recording pause, monitoring, CDR, recording audio).
+// Duplicates, out-of-order delivery, lost events and a lost connection (`offline`: nothing is delivered, health fails)
+// can be injected. Used by the integration, E2E and chaos tests and for demos.
 
 type Status = 'ringing' | 'in-progress' | 'on-hold' | 'resumed' | 'transferred' | 'completed' | 'busy' | 'no-answer' | 'failed' | 'canceled';
 export interface SimCallback {
   CallSid: string; EventId: string; CallStatus: Status; Direction: 'inbound' | 'outbound-api'; From: string; To: string; Timestamp: string;
   AgentExtension?: string; QueueRef?: string; Duration?: number; TransferTo?: string;
+}
+export interface SimCdr {
+  CallSid: string; Direction: 'inbound' | 'outbound-api'; From: string; To: string; StartTime: string; AnswerTime: string | null; EndTime: string | null;
+  Duration: number | null; Status: Status; AgentExtension: string | null; QueueRef: string | null;
 }
 /** Delivers a signed body; answers the HTTP status. */
 export type Post = (body: string, headers: Record<string, string>) => Promise<number>;
@@ -24,6 +29,29 @@ export class SimulatedCall {
 
   constructor(private readonly sim: Simulator, private readonly base: { direction: 'inbound' | 'outbound-api'; from: string; to: string; agent?: string; queue?: string }, start = Date.now()) {
     this.clock = start;
+    sim.calls.push(this);
+  }
+
+  /** The PBX's own record of the call (what the CDR endpoint answers), from every callback made, delivered or not. */
+  cdr(): SimCdr | null {
+    const first = this.made[0];
+    if (!first) return null;
+    const answered = this.made.find((e) => e.CallStatus === 'in-progress');
+    const end = this.made.find((e) => ['completed', 'busy', 'no-answer', 'failed', 'canceled'].includes(e.CallStatus));
+    const last = this.made.at(-1) ?? first;
+    return {
+      CallSid: this.sid, Direction: this.base.direction, From: this.base.from, To: this.base.to, StartTime: first.Timestamp,
+      AnswerTime: answered?.Timestamp ?? null, EndTime: end?.Timestamp ?? null, Duration: end?.Duration ?? null,
+      Status: end?.CallStatus ?? (answered ? 'in-progress' : 'ringing'), AgentExtension: last.AgentExtension ?? null, QueueRef: last.QueueRef ?? null,
+    };
+  }
+
+  /** The PBX finished recording the call: the audio is kept for `GET /Recordings/{sid}` and a callback is sent. */
+  async recorded(audio: Buffer = Buffer.from('ID3-simulated-audio'), durationSec = 30): Promise<{ sid: string; status: number }> {
+    const sid = `RE${randomUUID().replace(/-/g, '')}`;
+    this.sim.recordings.set(sid, audio);
+    const status = await this.sim.deliver({ RecordingSid: sid, CallSid: this.sid, EventId: `EV${randomUUID().replace(/-/g, '')}`, RecordingStatus: 'completed', RecordingDuration: durationSec, Timestamp: new Date(this.clock).toISOString() });
+    return { sid, status };
   }
 
   /** A callback `afterSec` after the previous one (not sent yet). */
@@ -60,6 +88,11 @@ export class SimulatedCall {
 export class Simulator {
   /** Commands the fake PBX received (originate, hangup, health), newest last. */
   readonly commands: { method: string; path: string; body: unknown; auth: string | null }[] = [];
+  /** Every call played, for the CDR endpoint. */
+  readonly calls: SimulatedCall[] = [];
+  readonly recordings = new Map<string, Buffer>();
+  /** The connection is down: callbacks are lost (status 0) and the health check fails. */
+  offline = false;
   private server: Server | null = null;
 
   constructor(private readonly opts: { secret: string; post: Post; credentials?: { accountId: string; apiToken: string } }) {}
@@ -72,13 +105,21 @@ export class Simulator {
     return new SimulatedCall(this, { direction: 'outbound-api', from: o.did, to: o.to, agent: o.agent }, start);
   }
 
-  /** Signs and posts one callback (or a raw body, e.g. with a forged tenant id). */
+  /** An agent status callback (the PBX side of CC-10). */
+  agentStatus(extension: string, status: 'available' | 'busy' | 'break' | 'offline', reason?: string): Promise<number> {
+    return this.deliver({ AgentExtension: extension, AgentStatus: status, EventId: `EV${randomUUID().replace(/-/g, '')}`, Timestamp: new Date().toISOString(), ...(reason ? { BreakReason: reason } : {}) });
+  }
+
+  /** Signs and posts one callback (or a raw body, e.g. with a forged tenant id). Offline: lost, status 0. */
   async deliver(e: SimCallback | Record<string, unknown>, opts: { secret?: string; at?: number } = {}): Promise<number> {
+    if (this.offline) return 0;
     const body = JSON.stringify(e);
     return this.opts.post(body, { 'content-type': 'application/json', 'x-flexa-signature': signBody(opts.secret ?? this.opts.secret, body, opts.at) });
   }
 
-  /** The command side on a local port: `GET /Health`, `POST /Calls` (answers a CallSid), `DELETE /Calls/{sid}`. */
+  /** The command side on a local port: `GET /Health`, `POST /Calls` (answers a CallSid), `DELETE /Calls/{sid}`,
+   *  `POST /Agents/{ext}/Status`, `POST /Calls/{sid}/Recording`, `POST /Calls/{sid}/Monitor`, `GET /Calls?…` (CDR),
+   *  `GET /Recordings/{sid}`. */
   async listen(port = 0): Promise<string> {
     const creds = this.opts.credentials;
     this.server = createServer((req: IncomingMessage, res) => {
@@ -90,8 +131,25 @@ export class Simulator {
         this.commands.push({ method: req.method ?? '', path: req.url ?? '', body, auth });
         const expected = creds ? `Basic ${Buffer.from(`${creds.accountId}:${creds.apiToken}`).toString('base64')}` : null;
         if (expected && auth !== expected) { res.writeHead(401).end(); return; }
-        if (req.method === 'GET' && req.url?.endsWith('/Health')) { res.writeHead(200, { 'content-type': 'application/json' }).end('{"ok":true}'); return; }
-        if (req.method === 'POST' && req.url?.endsWith('/Calls')) { res.writeHead(201, { 'content-type': 'application/json' }).end(JSON.stringify({ CallSid: `CA${randomUUID().replace(/-/g, '')}` })); return; }
+        const url = new URL(req.url ?? '/', 'http://sim');
+        if (req.method === 'GET' && url.pathname.endsWith('/Health')) {
+          if (this.offline) { res.writeHead(503).end(); return; }
+          res.writeHead(200, { 'content-type': 'application/json' }).end('{"ok":true}'); return;
+        }
+        if (req.method === 'GET' && url.pathname.endsWith('/Calls')) {
+          const after = Date.parse(url.searchParams.get('StartTimeAfter') ?? '1970-01-01T00:00:00Z');
+          const before = Date.parse(url.searchParams.get('StartTimeBefore') ?? '2999-01-01T00:00:00Z');
+          const calls = this.calls.map((c) => c.cdr()).filter((c): c is SimCdr => c !== null && Date.parse(c.StartTime) >= after && Date.parse(c.StartTime) < before);
+          res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ calls })); return;
+        }
+        const rec = /\/Recordings\/([^/]+)$/.exec(url.pathname);
+        if (req.method === 'GET' && rec?.[1]) {
+          const audio = this.recordings.get(decodeURIComponent(rec[1]));
+          if (!audio) { res.writeHead(404).end(); return; }
+          res.writeHead(200, { 'content-type': 'audio/mpeg' }).end(audio); return;
+        }
+        if (req.method === 'POST' && /\/(Agents\/[^/]+\/Status|Calls\/[^/]+\/(Recording|Monitor))$/.test(url.pathname)) { res.writeHead(200, { 'content-type': 'application/json' }).end('{"ok":true}'); return; }
+        if (req.method === 'POST' && url.pathname.endsWith('/Calls')) { res.writeHead(201, { 'content-type': 'application/json' }).end(JSON.stringify({ CallSid: `CA${randomUUID().replace(/-/g, '')}` })); return; }
         if (req.method === 'DELETE' && req.url?.includes('/Calls/')) { res.writeHead(204).end(); return; }
         res.writeHead(404).end();
       });
