@@ -10,6 +10,7 @@ import { useDirectorySearch } from '../../../../lib/tasks';
 import { useAddNumber, useCreateProvider, useDnc, useDncWrite, useRemoveExtension, useRemoveNumber, useRotateSecret, useSetExtension, useTelephonyConfig, useTestProvider, type TelephonyConfig } from '../../../../lib/telephony';
 import { PageContainer } from '../../../_components/app-shell';
 import { SettingsGate, SettingsHeader } from '../_parts/settings-nav';
+import { ConnectionSection, PoliciesSection } from './call-center-settings';
 
 // Settings → Telephony (CC-03, A33, docs/p10-plan.md §1–2): providers, DIDs, extensions, do-not-call list.
 
@@ -34,6 +35,8 @@ function Inner() {
             {cfg.data.providers.length ? <Numbers cfg={cfg.data} /> : null}
             {cfg.data.providers.length ? <Extensions cfg={cfg.data} /> : null}
             <Dnc />
+            {cfg.data.providers.length ? <ConnectionSection cfg={cfg.data} /> : null}
+            <PoliciesSection />
           </div>
         )}
       {secret ? <SecretDialog secret={secret} onClose={() => { setSecret(null); }} /> : null}

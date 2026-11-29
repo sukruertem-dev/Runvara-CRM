@@ -122,6 +122,14 @@ export const UI_CAPABILITIES = [
   'call_center.call.place',
   'call_center.call.receive',
   'call_center.telephony.configure',
+  'call_center.disposition.set',
+  'call_center.agent_state.set',
+  'call_center.callback.manage',
+  'call_center.recording.listen',
+  'call_center.monitor.listen',
+  'call_center.monitor.whisper',
+  'call_center.monitor.barge',
+  'call_center.wallboard.view',
   'mentions.create',
 ] as const;
 

@@ -1,9 +1,8 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { recordScope } from '@flexa/authz';
-import { configKey, mergeLayer, type JsonObject } from '@flexa/config';
 import type { CallLink, CallListQuery, ClickToCall, z } from '@flexa/contracts';
 import { sql, type Db, type DbHandle, type SQL } from '@flexa/db';
-import { deriveCall, ipAllowed, TelephonyEvent, verifySignature } from '@flexa/telephony';
+import { deriveCall, ipAllowed, TelephonyEvent, verifySignature, type AgentStateEvent, type ParsedWebhook, type RecordingReady } from '@flexa/telephony';
 import { audit } from '../../common/audit';
 import { authorize } from '../../common/authorize';
 import { ProblemError } from '../../common/problem';
@@ -13,6 +12,9 @@ import { DB } from '../../infra/tokens';
 import { CRM, readCrmRow } from '../crm/crm-objects';
 import { reachability } from '../customers/customers.service';
 import { canReadRecord } from '../records/mentions';
+import { currentState, followCall, moveAgent } from './agent-state';
+import { RecordingsService } from './recordings.service';
+import { settingValue } from './settings';
 import { TelephonyService, type ProviderRow } from './telephony.service';
 
 // P10a (docs/p10-plan.md §3–6): calls. Provider callbacks come in signed; the tenant is the provider's, an inbound
@@ -21,16 +23,18 @@ import { TelephonyService, type ProviderRow } from './telephony.service';
 // is asked by the agent with their own rights (CC-05); click-to-call passes the do-not-call list, consent and calling
 // hours first (CC-06).
 
-type RecordType = 'contact' | 'account' | 'lead';
-type CallRow = {
+export type RecordType = 'contact' | 'account' | 'lead';
+export type CallRow = {
   id: string; provider_id: string; provider_call_id: string; direction: 'in' | 'out'; from_e164: string; to_e164: string; status: 'ringing' | 'answered' | 'held' | 'ended';
   cause: 'completed' | 'busy' | 'no_answer' | 'failed' | 'canceled' | null; ringing_at: string | null; answered_at: string | null; ended_at: string | null; held_sec: number;
   duration_sec: number | null; talk_sec: number | null; agent_user_id: string | null; agent_name: string | null; queue_id: string | null; queue_name: string | null;
-  related_type: RecordType | null; related_id: string | null; source: 'webhook' | 'click_to_call'; logged_at: string | null;
+  related_type: RecordType | null; related_id: string | null; source: 'webhook' | 'click_to_call' | 'manual' | 'reconciliation'; logged_at: string | null;
+  disposition_code: string | null; wrap_note: unknown; wrap_note_html: string | null; wrapped_at: string | null; wrapped_by: string | null; wrapped_by_name: string | null;
+  recording_paused: boolean;
 };
-const SYSTEM_SEGMENTS = ['b2b', 'b2c'] as const;
+export const SYSTEM_SEGMENTS = ['b2b', 'b2c'] as const;
 const iso = (v: string | null): string | null => (v ? new Date(v).toISOString() : null);
-const customerNumber = (c: { direction: 'in' | 'out'; from_e164: string; to_e164: string }): string => (c.direction === 'in' ? c.from_e164 : c.to_e164);
+export const customerNumber = (c: { direction: 'in' | 'out'; from_e164: string; to_e164: string }): string => (c.direction === 'in' ? c.from_e164 : c.to_e164);
 
 /** A hold with no resume after it (in time order). */
 function holdOpen(events: readonly TelephonyEvent[]): boolean {
@@ -53,7 +57,7 @@ const NAME: Record<RecordType, SQL> = {
 export class CallsService {
   private readonly log = new Logger('calls');
 
-  constructor(@Inject(DB) private readonly db: DbHandle, private readonly telephony: TelephonyService) {}
+  constructor(@Inject(DB) private readonly db: DbHandle, private readonly telephony: TelephonyService, private readonly recordings: RecordingsService) {}
 
   // ------------------------------------------------------------------ ingest
   /** A provider callback: answers the HTTP status. Nothing about another tenant is revealed by any answer. */
@@ -86,13 +90,13 @@ export class CallsService {
       throw new ProblemError('VALIDATION_FAILED', 'body is not JSON');
     }
     const adapter = await this.db.withTenant(ctx, (tx) => this.telephony.adapter(tx, provider));
-    let events: TelephonyEvent[];
+    let parsed: ParsedWebhook;
     try {
-      events = adapter.parseWebhook(body, new Date());
+      parsed = adapter.parseWebhook(body, new Date());
     } catch (e) {
       throw new ProblemError('VALIDATION_FAILED', (e as Error).message.slice(0, 500));
     }
-    for (const e of events) {
+    for (const e of parsed.calls) {
       // An inbound call is routed by its DID, which must be one of this provider's tenant's numbers.
       if (e.direction === 'in') {
         const [r] = await this.db.withAnonymous(async (tx) => (await tx.execute<{ did_tenant: string | null }>(sql`SELECT did_tenant FROM app.telephony_route(${providerId}, ${e.to})`)).rows);
@@ -101,16 +105,76 @@ export class CallsService {
           continue;
         }
       }
-      const stored = await this.db.withTenant(ctx, async (tx) => (await tx.execute<{ id: string }>(sql`
-        INSERT INTO call_events (tenant_id, provider_id, provider_event_id, provider_call_id, type, occurred_at, event)
-        VALUES (${tenantId}, ${providerId}, ${e.providerEventId}, ${e.providerCallId}, ${e.type}, ${e.occurredAt}::timestamptz, ${JSON.stringify(e)}::jsonb)
-        ON CONFLICT (tenant_id, provider_id, provider_event_id) DO NOTHING RETURNING id`)).rows[0]);
-      // A resend: already stored, already applied (or waiting for the retry job).
-      if (!stored) continue;
-      await this.applySafely(tenantId, stored.id);
+      await this.storeEvent(tenantId, providerId, e);
     }
+    for (const r of parsed.recordings) await this.recordingReady(tenantId, providerId, r);
+    for (const a of parsed.agents) await this.agentReported(tenantId, providerId, a);
     await this.db.withTenant(ctx, (tx) => tx.execute(sql`UPDATE telephony_providers SET last_event_at = now() WHERE id = ${providerId}`));
     return { status: 202 };
+  }
+
+  /** Stores one normalized event (once per provider event id) and applies it. Answers whether it was new. Used by
+   *  the webhook and by reconciliation (events made from a CDR). */
+  async storeEvent(tenantId: string, providerId: string, e: TelephonyEvent): Promise<boolean> {
+    const stored = await this.db.withTenant({ tenantId, userId: null, segments: SYSTEM_SEGMENTS }, async (tx) => (await tx.execute<{ id: string }>(sql`
+      INSERT INTO call_events (tenant_id, provider_id, provider_event_id, provider_call_id, type, occurred_at, event)
+      VALUES (${tenantId}, ${providerId}, ${e.providerEventId}, ${e.providerCallId}, ${e.type}, ${e.occurredAt}::timestamptz, ${JSON.stringify(e)}::jsonb)
+      ON CONFLICT (tenant_id, provider_id, provider_event_id) DO NOTHING RETURNING id`)).rows[0]);
+    // A resend: already stored, already applied (or waiting for the retry job).
+    if (!stored) return false;
+    await this.applySafely(tenantId, stored.id);
+    return true;
+  }
+
+  /** Several events of one call at once (reconciliation): all are stored before any is applied, so the call is
+   *  derived from the whole account and a past call does not move its agent through on-call again. */
+  async storeEvents(tenantId: string, providerId: string, events: readonly TelephonyEvent[]): Promise<number> {
+    const ids: string[] = [];
+    await this.db.withTenant({ tenantId, userId: null, segments: SYSTEM_SEGMENTS }, async (tx) => {
+      for (const e of events) {
+        const [row] = (await tx.execute<{ id: string }>(sql`
+          INSERT INTO call_events (tenant_id, provider_id, provider_event_id, provider_call_id, type, occurred_at, event)
+          VALUES (${tenantId}, ${providerId}, ${e.providerEventId}, ${e.providerCallId}, ${e.type}, ${e.occurredAt}::timestamptz, ${JSON.stringify(e)}::jsonb)
+          ON CONFLICT (tenant_id, provider_id, provider_event_id) DO NOTHING RETURNING id`)).rows;
+        if (row) ids.push(row.id);
+      }
+    });
+    for (const id of ids) await this.applySafely(tenantId, id);
+    return ids.length;
+  }
+
+  /** A finished recording of one of the tenant's calls: kept as pending, then fetched and stored encrypted. */
+  private async recordingReady(tenantId: string, providerId: string, r: RecordingReady): Promise<void> {
+    // Kept even when its call is not known yet (the callback came first, or the call's events failed): the call is
+    // resolved when the recording is fetched, by the sweep if not now.
+    const id = await this.db.withTenant({ tenantId, userId: null, segments: SYSTEM_SEGMENTS }, async (tx) => {
+      const [call] = (await tx.execute<{ id: string }>(sql`SELECT id FROM calls WHERE provider_id = ${providerId} AND provider_call_id = ${r.providerCallId}`)).rows;
+      return (await tx.execute<{ id: string }>(sql`
+        INSERT INTO call_recordings (tenant_id, call_id, provider_id, provider_call_id, recording_ref, duration_sec)
+        VALUES (${tenantId}, ${call?.id ?? null}, ${providerId}, ${r.providerCallId}, ${r.recordingRef}, ${r.durationSec})
+        ON CONFLICT (tenant_id, provider_id, recording_ref) DO NOTHING RETURNING id`)).rows[0]?.id ?? null;
+    });
+    if (id === null) return;
+    await this.recordings.fetchSafely(tenantId, id);
+  }
+
+  /** The PBX's side of an agent's state (two-way sync, CC-10). Unknown extensions are ignored. */
+  private async agentReported(tenantId: string, providerId: string, a: AgentStateEvent): Promise<void> {
+    await this.db.withTenant({ tenantId, userId: null, segments: SYSTEM_SEGMENTS }, async (tx) => {
+      const [ext] = (await tx.execute<{ user_id: string }>(sql`SELECT user_id FROM agent_extensions WHERE provider_id = ${providerId} AND extension = ${a.agentExtension}`)).rows;
+      if (!ext) return;
+      if (a.state === 'on_call') {
+        // Busy on the PBX: the call events already put the agent on that call (and later into wrap-up); a busy report
+        // must not drop the call it is about. Without a known call, the agent's live call (if any) is taken.
+        const cur = await currentState(tx, ext.user_id);
+        if (cur.state === 'on_call' || cur.state === 'wrap_up') return;
+        const [live] = (await tx.execute<{ id: string }>(sql`
+          SELECT id FROM calls WHERE agent_user_id = ${ext.user_id} AND status IN ('answered', 'held') ORDER BY id DESC LIMIT 1`)).rows;
+        await moveAgent(tx, tenantId, ext.user_id, { state: 'on_call', callId: live?.id ?? null, source: 'provider' });
+        return;
+      }
+      await moveAgent(tx, tenantId, ext.user_id, { state: a.state, reason: a.state === 'break' ? (a.reason ?? 'PBX') : null, source: 'provider' });
+    });
   }
 
   private async unrouted(providerId: string | null, reason: string, to: string | null, raw: string | undefined): Promise<void> {
@@ -123,7 +187,7 @@ export class CallsService {
     await this.db.withAnonymous((tx) => tx.execute(sql`INSERT INTO telephony_unrouted_events (provider_id, reason, to_e164, payload) VALUES (${providerId}, ${reason}, ${to}, ${JSON.stringify(payload)}::jsonb)`));
   }
 
-  private async applySafely(tenantId: string, eventId: string): Promise<void> {
+  async applySafely(tenantId: string, eventId: string): Promise<void> {
     try {
       await this.apply(tenantId, eventId);
     } catch (e) {
@@ -187,6 +251,7 @@ export class CallsService {
         related_type = ${related?.type ?? null}, related_id = ${related?.id ?? null}, customer_segment = ${segment}::segment, version = version + 1 WHERE id = ${call.id}`);
       await tx.execute(sql`UPDATE call_events SET call_id = ${call.id}, processed_at = now(), error = NULL WHERE provider_id = ${ev.provider_id} AND provider_call_id = ${ev.provider_call_id} AND processed_at IS NULL`);
       const owner = agent ?? call.agent_user_id;
+      if (owner) await followCall(tx, tenantId, owner, call.id, d.status);
       const emit = (type: string) => tx.execute(sql`INSERT INTO outbox_events (tenant_id, type, resource_type, resource_id, segment, actor, payload, correlation_id)
         VALUES (${tenantId}, ${type}, 'call', ${call.id}, ${segment}::segment, ${JSON.stringify({ type: 'system', id: null })}::jsonb,
           ${JSON.stringify({ callId: call.id, userIds: owner ? [owner] : [] })}::jsonb, gen_random_uuid())`);
@@ -202,7 +267,7 @@ export class CallsService {
     });
   }
 
-  private async logActivity(tx: Db, tenantId: string, callId: string, related: { type: RecordType; id: string } | null, owner: string | null, d: ReturnType<typeof deriveCall>, direction: 'in' | 'out', segment: 'b2b' | 'b2c' | null): Promise<void> {
+  async logActivity(tx: Db, tenantId: string, callId: string, related: { type: RecordType; id: string } | null, owner: string | null, d: ReturnType<typeof deriveCall>, direction: 'in' | 'out', segment: 'b2b' | 'b2c' | null): Promise<void> {
     await tx.execute(sql`UPDATE calls SET logged_at = now() WHERE id = ${callId}`);
     if (!related) return;
     // Written like any timeline entry (same table and event), with the agent as actor; an unanswered queue call has none.
@@ -241,7 +306,7 @@ export class CallsService {
   }
 
   /** A call about a record of one segment is that segment's; of both, or none, it is shared. */
-  private async segmentOf(tx: Db, r: { type: RecordType; id: string }): Promise<'b2b' | 'b2c' | null> {
+  async segmentOf(tx: Db, r: { type: RecordType; id: string }): Promise<'b2b' | 'b2c' | null> {
     const q = r.type === 'lead' ? sql`SELECT ARRAY[segment]::text[] AS s FROM leads WHERE id = ${r.id}`
       : r.type === 'account' ? sql`SELECT segments::text[] AS s FROM accounts WHERE id = ${r.id}` : sql`SELECT segments::text[] AS s FROM contacts WHERE id = ${r.id}`;
     const s = (await tx.execute<{ s: ('b2b' | 'b2c')[] }>(q)).rows[0]?.s ?? [];
@@ -259,15 +324,17 @@ export class CallsService {
     return sql`c.agent_user_id = ANY(${uuidArray([...ids])})`;
   }
 
-  private async rows(tx: Db, t: TenantRequestContext, where: SQL, limit = 100): Promise<CallRow[]> {
+  async rows(tx: Db, t: TenantRequestContext, where: SQL, limit = 100): Promise<CallRow[]> {
     return (await tx.execute<CallRow>(sql`
       SELECT c.id, c.provider_id, c.provider_call_id, c.direction, c.from_e164, c.to_e164, c.status, c.cause, c.ringing_at, c.answered_at, c.ended_at, c.held_sec,
-        c.duration_sec, c.talk_sec, c.agent_user_id, u.display_name AS agent_name, c.queue_id, q.name AS queue_name, c.related_type, c.related_id, c.source, c.logged_at
-      FROM calls c LEFT JOIN users u ON u.id = c.agent_user_id LEFT JOIN telephony_queues q ON q.id = c.queue_id
+        c.duration_sec, c.talk_sec, c.agent_user_id, u.display_name AS agent_name, c.queue_id, q.name AS queue_name, c.related_type, c.related_id, c.source, c.logged_at,
+        c.disposition_code, c.wrap_note, c.wrap_note_html, c.wrapped_at, c.wrapped_by, w.display_name AS wrapped_by_name,
+        EXISTS (SELECT 1 FROM recording_pauses rp WHERE rp.call_id = c.id AND rp.resumed_at IS NULL) AS recording_paused
+      FROM calls c LEFT JOIN users u ON u.id = c.agent_user_id LEFT JOIN telephony_queues q ON q.id = c.queue_id LEFT JOIN users w ON w.id = c.wrapped_by
       WHERE ${this.callPredicate(t)} AND ${where} ORDER BY c.id DESC LIMIT ${limit}`)).rows;
   }
 
-  private async view(tx: Db, t: TenantRequestContext, c: CallRow) {
+  async view(tx: Db, t: TenantRequestContext, c: CallRow) {
     // The linked record shows only to whoever may read it.
     let related: { type: RecordType; id: string; name: string } | null = null;
     if (c.related_type && c.related_id && (await canReadRecord(tx, t, c.related_type, c.related_id))) {
@@ -280,10 +347,21 @@ export class CallsService {
       endedAt: iso(c.ended_at), heldSec: c.held_sec, durationSec: c.duration_sec, talkSec: c.talk_sec,
       agent: c.agent_user_id ? { id: c.agent_user_id, displayName: c.agent_name ?? '' } : null, queue: c.queue_id ? { id: c.queue_id, name: c.queue_name ?? '' } : null,
       related, source: c.source,
+      wrapUp: c.disposition_code && c.wrapped_at ? {
+        code: c.disposition_code, label: (await this.dispositionLabels(tx)).get(c.disposition_code) ?? c.disposition_code, noteHtml: c.wrap_note_html, at: iso(c.wrapped_at) ?? '',
+        by: c.wrapped_by ? { id: c.wrapped_by, displayName: c.wrapped_by_name ?? '' } : null,
+      } : null,
+      recordingPaused: c.recording_paused,
     };
   }
 
-  private async one(tx: Db, t: TenantRequestContext, id: string): Promise<CallRow> {
+  /** The workspace's outcome codes (a code removed later still shows by its code). */
+  async dispositionLabels(tx: Db): Promise<Map<string, string>> {
+    const v = await settingValue(tx, 'call_center.dispositions') as { codes: { code: string; label: string }[] };
+    return new Map(v.codes.map((c) => [c.code, c.label]));
+  }
+
+  async one(tx: Db, t: TenantRequestContext, id: string): Promise<CallRow> {
     const [c] = await this.rows(tx, t, sql`c.id = ${id}`, 1);
     if (!c) throw new ProblemError('NOT_FOUND');
     return c;
@@ -340,12 +418,7 @@ export class CallsService {
 
   // ------------------------------------------------------------------ click-to-call
   private async callingHours(tx: Db, t: TenantRequestContext): Promise<boolean> {
-    const r = await tx.execute<{ value: JsonObject }>(sql`
-      SELECT v.value FROM tenant_settings_head h JOIN tenant_settings v USING (tenant_id, scope_type, scope_id, key, version)
-      WHERE h.scope_type = 'tenant' AND h.scope_id = ${t.tenant.id} AND h.key = 'call_center.calling_hours'`);
-    const def = configKey('call_center.calling_hours');
-    if (!def) throw new Error('calling hours key is not registered');
-    const h = mergeLayer(def.default, r.rows[0]?.value ?? {}) as unknown as { days: number[]; from: string; to: string };
+    const h = await settingValue(tx, 'call_center.calling_hours') as { days: number[]; from: string; to: string };
     const [now] = (await tx.execute<{ dow: number; hm: string }>(sql`
       SELECT extract(isodow FROM now() AT TIME ZONE ${t.tenant.timezone})::int AS dow, to_char(now() AT TIME ZONE ${t.tenant.timezone}, 'HH24:MI') AS hm`)).rows;
     return !!now && h.days.includes(now.dow) && now.hm >= h.from && now.hm < h.to;

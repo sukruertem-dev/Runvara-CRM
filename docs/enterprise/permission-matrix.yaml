@@ -325,7 +325,7 @@ matrix_a:
   - id: A29
     label: Arama yapma/alma (softphone/CTI)
     module: call_center
-    permissions: [call_center.call.place, call_center.call.receive]
+    permissions: [call_center.call.place, call_center.call.receive, call_center.disposition.set, call_center.agent_state.set, call_center.callback.manage]
     cells: { admin: "●", manager: "◐", sales_rep: "◐ (izinliyse)", call_agent: "● kendi", analyst: "—" }
     grants:
       admin:      { mode: full, scope: all, constraints: [consent_required] }

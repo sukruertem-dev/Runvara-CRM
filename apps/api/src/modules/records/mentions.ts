@@ -14,7 +14,7 @@ import { TASK_SHAPE, taskReadPredicate } from '../tasks/tasks.service';
 // Mentions (ADR-0017 §2, docs/p8-plan.md §13–15), shared by comments, notes and descriptions. Plain functions:
 // the task, CRM and note services all call them inside their own transaction.
 
-export type MentionSource = 'comment' | 'note' | 'description' | 'quote';
+export type MentionSource = 'comment' | 'note' | 'description' | 'quote' | 'call_note';
 type Mentions = RenderedRichText['mentions'];
 interface Target { type: ShareType; id: string }
 

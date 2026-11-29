@@ -20,6 +20,7 @@ export type ProviderRow = {
   id: string; tenant_id: string; kind: 'webhook_ccaas' | 'asterisk_ari'; name: string; base_url: string; account_id: string; api_token_enc: Buffer; webhook_secret_enc: Buffer;
   previous_secret_enc: Buffer | null; previous_valid_until: string | null; ip_allowlist: string[]; status: 'active' | 'disabled'; last_event_at: string | null;
   last_test_at: string | null; last_test_ok: boolean | null; last_test_error: string | null; version: number;
+  connection_status: 'connected' | 'lost'; last_reconciled_at: string | null;
 };
 const SECRET_OVERLAP_HOURS = 24;
 const iso = (v: string | null): string | null => (v ? new Date(v).toISOString() : null);
@@ -69,7 +70,7 @@ export class TelephonyService {
       id: p.id, kind: p.kind, name: p.name, baseUrl: p.base_url, accountId: p.account_id, ipAllowlist: p.ip_allowlist, status: p.status,
       webhookPath: `/v1/telephony/webhooks/${p.id}`, lastEventAt: iso(p.last_event_at),
       lastTest: p.last_test_at ? { at: iso(p.last_test_at) ?? '', ok: p.last_test_ok === true, error: p.last_test_error } : null,
-      capabilities: { ...caps }, version: p.version,
+      capabilities: { ...caps }, connection: p.connection_status, lastReconciledAt: iso(p.last_reconciled_at), version: p.version,
     };
   }
 

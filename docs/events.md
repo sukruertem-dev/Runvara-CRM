@@ -72,9 +72,11 @@
 | `call.answered` (P10a) | call_center | callId, userIds | ekran açma (SSE) |
 | `call.ended` | call_center | callId, userIds (süreler çağrıdan okunur) | aktivite, SLA, rapor, dialer |
 | `call.wrapped_up` | call_center | dispositionCode, followUp | görev/geri arama üretimi |
-| `recording.ready` | call_center | recordingId | QA örnekleme |
-| `agent.state_changed` | call_center | from, to, reason | wallboard, santral senkronu |
-| `telephony.connection_lost` / `telephony.connection_restored` | call_center | providerId | arayüz manuel mod, mutabakat |
+| `recording.ready` | call_center | recordingId, callId (kayıt şifreli saklandığında) | QA örnekleme |
+| `agent.state_changed` | call_center | userIds (temsilci), state | canlı pano, temsilcinin diğer sekmeleri |
+| `call.monitored` (P10b) | call_center | callId, userIds (temsilci), mode, by | temsilciye izleme bildirimi |
+| `callback.queued` (P10b) | call_center | callbackId, userIds (hazır temsilciler) | geri arama kuyruğu |
+| `telephony.connection_lost` / `telephony.connection_restored` | call_center | userIds (sağlayıcının temsilcileri) | arayüz elle kayıt modu, mutabakat |
 | `telephony.reconciliation_completed` | call_center | created, corrected | rapor, audit |
 | `dialer.attempt.completed` / `dialer.campaign.finished` | dialer | outcome, blockedReason | kampanya raporu |
 | `qa.evaluation.completed` | call_qa | score | bildirim (temsilci) |

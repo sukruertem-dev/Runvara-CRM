@@ -15,6 +15,10 @@ export interface StreamEvent {
   notificationIds?: string[];
   /** Telephony (P10a): the call an incoming-call event is about. */
   callId?: string | null;
+  /** Call center (P10b): an agent's new state; a monitoring notice's mode and who joined. */
+  state?: string;
+  mode?: string;
+  by?: string;
 }
 
 export type ConnectionState = 'connecting' | 'live' | 'reconnecting' | 'offline';

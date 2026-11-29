@@ -9,7 +9,10 @@ import { QuotesService } from '../quotes/quotes.service';
 import { B2bService } from '../quotes/b2b.service';
 import { ForecastService } from '../quotes/forecast.service';
 import { RfmService } from '../customers/rfm.service';
+import { CallCenterService } from '../telephony/call-center.service';
 import { CallsService } from '../telephony/calls.service';
+import { ReconcileService } from '../telephony/reconcile.service';
+import { RecordingsService } from '../telephony/recordings.service';
 import { SlaService } from '../integrations/sla.service';
 import { WebhooksService } from '../integrations/webhooks.service';
 import { DeliveryService } from '../records/delivery.service';
@@ -71,6 +74,9 @@ export class AutomationQueues implements OnModuleInit, OnApplicationShutdown {
     private readonly forecast: ForecastService,
     private readonly rfm: RfmService,
     private readonly calls: CallsService,
+    private readonly callCenter: CallCenterService,
+    private readonly reconcile: ReconcileService,
+    private readonly recordings: RecordingsService,
   ) {
     this.events = new Queue(EVENTS_QUEUE, { connection: redis, defaultJobOptions: EVENT_JOB_OPTIONS });
     this.shards = Array.from({ length: env.EVENT_SHARDS }, (_, i) => new Queue(eventShardQueue(i), { connection: redis, defaultJobOptions: EVENT_JOB_OPTIONS }));
@@ -134,6 +140,11 @@ export class AutomationQueues implements OnModuleInit, OnApplicationShutdown {
       else if (job.name === 'rfm-recompute') await this.rfm.recomputeAll();
       else if (job.name === 'b2c-automations') await this.rfm.runAutomations();
       else if (job.name === 'call-events-retry') await this.calls.retryPending();
+      else if (job.name === 'telephony-health') await this.reconcile.sweep();
+      else if (job.name === 'call-center-tick') {
+        await this.callCenter.remindCallbacks();
+        await this.callCenter.wrapUpTimers();
+      } else if (job.name === 'recordings-sweep') await this.recordings.sweep();
       else if (job.name === 'quote-deliver') await this.quotes.deliverDue();
       else if (job.name === 'delivery-watch') await this.delivery.watch();
       else if (job.name === 'target-risk') await this.targets.scanRisk();
@@ -160,6 +171,11 @@ export class AutomationQueues implements OnModuleInit, OnApplicationShutdown {
     void this.slaCheckQueue.upsertJobScheduler('b2c-automations', { every: 3_600_000 }, { name: 'b2c-automations' });
     // Telephony events whose processing failed are applied again (P10a, ADR-0015 §5).
     void this.slaCheckQueue.upsertJobScheduler('call-events-retry', { every: 300_000 }, { name: 'call-events-retry' });
+    // P10b: PBX health and CDR reconciliation (lost → manual mode, back → reconcile at once; else every 15 min),
+    // callback reminders and wrap-up timers, recordings to fetch or past their retention.
+    void this.slaCheckQueue.upsertJobScheduler('telephony-health', { every: 60_000 }, { name: 'telephony-health' });
+    void this.slaCheckQueue.upsertJobScheduler('call-center-tick', { every: 60_000 }, { name: 'call-center-tick' });
+    void this.slaCheckQueue.upsertJobScheduler('recordings-sweep', { every: 300_000 }, { name: 'recordings-sweep' });
     void this.slaCheckQueue.upsertJobScheduler('quote-expire', { every: 3_600_000 }, { name: 'quote-expire' });
     // E-mails of sent quotes the mail queue did not take.
     void this.slaCheckQueue.upsertJobScheduler('quote-deliver', { every: 60_000 }, { name: 'quote-deliver' });

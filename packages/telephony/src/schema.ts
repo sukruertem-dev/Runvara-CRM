@@ -37,3 +37,48 @@ export const TelephonyEvent = z.object({
   raw: z.record(z.string(), z.unknown()),
 });
 export type TelephonyEvent = z.infer<typeof TelephonyEvent>;
+
+/** A call recording the provider finished (CC-12, P10b): fetched, encrypted and stored by us. */
+export const RecordingReady = z.object({
+  providerEventId: z.string().min(1).max(200),
+  providerCallId: z.string().min(1).max(200),
+  recordingRef: z.string().min(1).max(200),
+  durationSec: z.number().int().min(0).nullable(),
+  occurredAt: Instant,
+});
+export type RecordingReady = z.infer<typeof RecordingReady>;
+
+/** The provider's side of an agent's state (CC-10, two-way sync). */
+export const ProviderAgentState = z.enum(['ready', 'on_call', 'break', 'offline']);
+export type ProviderAgentState = z.infer<typeof ProviderAgentState>;
+export const AgentStateEvent = z.object({
+  providerEventId: z.string().min(1).max(200),
+  agentExtension: z.string().min(1).max(40),
+  state: ProviderAgentState,
+  reason: z.string().min(1).max(80).nullable(),
+  occurredAt: Instant,
+});
+export type AgentStateEvent = z.infer<typeof AgentStateEvent>;
+
+/** One webhook body, by kind. */
+export interface ParsedWebhook {
+  calls: TelephonyEvent[];
+  recordings: RecordingReady[];
+  agents: AgentStateEvent[];
+}
+
+/** A call detail record from the provider (CC-21, reconciliation): its own account of a call. */
+export const CdrRecord = z.object({
+  providerCallId: z.string().min(1).max(200),
+  direction: z.enum(['in', 'out']),
+  from: E164,
+  to: E164,
+  startedAt: Instant,
+  answeredAt: Instant.nullable(),
+  endedAt: Instant.nullable(),
+  durationSec: z.number().int().min(0).nullable(),
+  cause: EndCause.nullable(),
+  agentExtension: z.string().min(1).max(40).nullable(),
+  queueRef: z.string().min(1).max(80).nullable(),
+});
+export type CdrRecord = z.infer<typeof CdrRecord>;

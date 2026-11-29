@@ -1,5 +1,24 @@
 # İlerleme
 
+## P10b — G7: çağrı merkezi işlemleri · 2026-11-29 · ✅ (CI PR'da çalışacak)
+
+> `docs/p10-plan.md` §8–16. Kalan: P10c (Data Servisi ve Asterisk ARI).
+
+### Yapılanlar
+- **Görüşme sonucu:** tenant sonuç kodları, zorunlu not, takip görevi ya da geri arama. Not mention destekli. Sonuç zaman çizelgesinde görünür.
+- **Temsilci durumu:** çağrıyla otomatik geçişler, mola nedenleri, sonuç zamanlayıcısı, santralle iki yönlü senkron, durum geçmişi.
+- **Geri arama:** hatırlatma; sahibi müsait değilse kuyruğa düşer; kuyruktan üstlenme.
+- **Ses kaydı:** tenant anahtarıyla şifreli saklama, saklama süresi, politikaya ve kapsama bağlı dinleme, beş dakikalık imzalı ve denetimli dinleme bağlantısı, PCI duraklatma.
+- **Canlı izleme:** politika, temsilciye anında bildirim, denetim; canlı pano (`/wallboard`).
+- **Bağlantı ve mutabakat:** dakikalık sağlık denetimi, bağlantı yokken elle kayıt modu, CDR mutabakatı (eksik çağrı oluşturma ve tamamlama, elle kaydı birleştirme, fark raporu).
+- **Politikalar:** A30 ve A31 politikaları tenant ayarından okunuyor (B129).
+- **Göç:** `0027_call_center.sql`.
+
+### Testler
+- Birim: `packages/telephony` 9 test (CDR, kayıt, temsilci geri çağrıları, simülatör komutları).
+- API entegrasyon: yeni `call-center.int.test.ts` (5 test, kaos testi dahil).
+- E2E: yeni `call-center.spec.ts` (axe dahil).
+
 ## P10a — G7: telefoni çekirdeği · 2026-11-28 · ✅ (CI PR'da çalışacak)
 
 > `docs/p10-plan.md`. P10 üç adım: P10a telefoni çekirdeği; P10b wrap-up, temsilci durumu, ses kaydı, canlı izleme, mutabakat; P10c Data Servisi ve Asterisk. Q1/Q2 (A01/A02) kullanıcı onayıyla kapandı.

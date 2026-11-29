@@ -28,6 +28,9 @@ interface Connection {
  *  each connection decides per event whether its user may see it (record read access or notification
  *  recipient), so the stream never carries what the REST API would hide. Payloads are minimal (type, record
  *  reference, changed field names); clients fetch details through REST. */
+const ADDRESSED = ['call.', 'agent.', 'callback.', 'telephony.'];
+const addressed = (type: string): boolean => ADDRESSED.some((p) => type.startsWith(p));
+
 @Injectable()
 export class StreamService implements OnApplicationShutdown {
   private readonly log = new Logger('stream');
@@ -135,8 +138,9 @@ export class StreamService implements OnApplicationShutdown {
       const to = Array.isArray(event.payload.userIds) ? (event.payload.userIds as string[]) : [];
       return to.includes(conn.ctx.principal.userId);
     }
-    // A call reaches its agent only (P10a); the screen pop is then asked with the agent's own rights.
-    if (event.type.startsWith('call.')) {
+    // A call reaches its agent only (P10a); the screen pop is then asked with the agent's own rights. Agent state,
+    // callback reminders, the monitoring notice and the PBX connection go to the people named (P10b).
+    if (addressed(event.type)) {
       const to = Array.isArray(event.payload.userIds) ? (event.payload.userIds as string[]) : [];
       return to.includes(conn.ctx.principal.userId);
     }
@@ -163,8 +167,8 @@ export class StreamService implements OnApplicationShutdown {
     if (conn.res.writableEnded || !(await this.visible(conn, event))) return;
     const data = event.type.startsWith('notification.')
       ? { type: event.type, notificationIds: event.payload.notificationIds ?? [] }
-      : event.type.startsWith('call.')
-        ? { type: event.type, callId: event.payload.callId ?? null }
+      : addressed(event.type)
+        ? { type: event.type, callId: event.payload.callId ?? null, state: event.payload.state ?? undefined, mode: event.payload.mode ?? undefined, by: event.payload.by ?? undefined }
         : event.type === 'config.changed'
         ? { type: event.type, key: event.payload.key, scope: event.payload.scope, version: event.payload.version }
         : {
