@@ -12,7 +12,8 @@ import { PageContainer } from '../../../_components/app-shell';
 import { SettingsGate, SettingsHeader } from '../_parts/settings-nav';
 import { ConnectionSection, PoliciesSection } from './call-center-settings';
 
-// Settings → Telephony (CC-03, A33, docs/p10-plan.md §1–2): providers, DIDs, extensions, do-not-call list.
+// Settings → Telephony (CC-03, A33, docs/p10-plan.md §1–2, §22): providers (webhook CCaaS or Asterisk ARI), DIDs,
+// extensions, do-not-call list.
 
 export default function TelephonyPage() {
   return (
@@ -59,11 +60,14 @@ function Providers({ cfg, onSecret }: { cfg: TelephonyConfig; onSecret: (s: stri
           <li key={p.id} className="rounded-card border border-line bg-surface p-4 text-sm">
             <div className="mb-1 flex flex-wrap items-center gap-2">
               <span className="flex-1 font-semibold">{p.name}</span>
+              <Badge tone="info" data-testid="provider-kind">{t(p.kind === 'asterisk_ari' ? 'tel.kind.asterisk_ari' : 'tel.kind.webhook_ccaas')}</Badge>
               <Badge tone={p.status === 'active' ? 'success' : 'neutral'}>{t(`tel.status.${p.status}`)}</Badge>
               {p.lastTest ? <Badge tone={p.lastTest.ok ? 'success' : 'danger'} data-testid="provider-test-result">{p.lastTest.ok ? t('tel.testOk') : t('tel.testFailed')}</Badge> : null}
             </div>
             <p className="m-0 text-fg-muted">{p.baseUrl} · {p.accountId}{p.ipAllowlist.length ? ` · ${p.ipAllowlist.join(', ')}` : ''}</p>
-            <p className="m-0 mt-1 break-all font-mono text-xs" data-testid="provider-webhook">{webhookUrl(p.webhookPath)}</p>
+            {p.kind === 'asterisk_ari'
+              ? <p className="m-0 mt-1 font-mono text-xs" data-testid="provider-ari">{t('tel.ariSummary', { app: p.options.appName ?? '', trunk: p.options.trunkPrefix ?? '', context: p.options.outboundContext ?? '' })}</p>
+              : <p className="m-0 mt-1 break-all font-mono text-xs" data-testid="provider-webhook">{webhookUrl(p.webhookPath)}</p>}
             <p className="m-0 mt-1 text-xs text-fg-muted">{p.lastEventAt ? t('tel.lastEvent', { when: dateTime(p.lastEventAt) }) : t('tel.noEvents')}{p.lastTest?.error ? ` · ${p.lastTest.error}` : ''}</p>
             <div className="mt-2 flex flex-wrap gap-2">
               <Button size="sm" variant="secondary" loading={test.isPending} data-testid="provider-test"
@@ -85,10 +89,11 @@ function Providers({ cfg, onSecret }: { cfg: TelephonyConfig; onSecret: (s: stri
 function NewProvider({ onSecret }: { onSecret: (s: string) => void }) {
   const create = useCreateProvider();
   const [open, setOpen] = useState(false);
-  const [v, setV] = useState({ name: '', baseUrl: 'https://', accountId: '', apiToken: '', ips: '' });
+  const [v, setV] = useState({ kind: 'webhook_ccaas' as 'webhook_ccaas' | 'asterisk_ari', name: '', baseUrl: 'https://', accountId: '', apiToken: '', ips: '', appName: 'flexa', trunkPrefix: 'PJSIP/trunk', outboundContext: 'from-flexa' });
   const [error, setError] = useState<string | null>(null);
   const set = (p: Partial<typeof v>): void => { setV((x) => ({ ...x, ...p })); };
-  const valid = v.name.trim() && /^https?:\/\/.+/.test(v.baseUrl) && v.accountId.trim() && v.apiToken;
+  const ari = v.kind === 'asterisk_ari';
+  const valid = v.name.trim() && /^https?:\/\/.+/.test(v.baseUrl) && v.accountId.trim() && v.apiToken && (!ari || (v.appName.trim() && v.trunkPrefix.trim() && v.outboundContext.trim()));
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <Button icon={<Plus aria-hidden size={16} />} onClick={() => { setOpen(true); setError(null); }} data-testid="provider-new">{t('tel.newProvider')}</Button>
@@ -96,18 +101,34 @@ function NewProvider({ onSecret }: { onSecret: (s: string) => void }) {
         <form method="post" className="flex flex-col gap-3" data-testid="provider-dialog" onSubmit={(e) => {
           e.preventDefault();
           setError(null);
-          create.mutateAsync({ kind: 'webhook_ccaas', name: v.name.trim(), baseUrl: v.baseUrl.trim(), accountId: v.accountId.trim(), apiToken: v.apiToken, ipAllowlist: v.ips.split(',').map((x) => x.trim()).filter(Boolean) })
-            .then((r) => { setOpen(false); onSecret(r.webhookSecret); }, (x: unknown) => { setError(errorText(x)); });
+          const common = { name: v.name.trim(), baseUrl: v.baseUrl.trim(), accountId: v.accountId.trim(), apiToken: v.apiToken, ipAllowlist: v.ips.split(',').map((x) => x.trim()).filter(Boolean) };
+          create.mutateAsync(ari
+            ? { kind: 'asterisk_ari', ...common, options: { appName: v.appName.trim(), trunkPrefix: v.trunkPrefix.trim(), outboundContext: v.outboundContext.trim(), agentTech: 'PJSIP' } }
+            : { kind: 'webhook_ccaas', ...common })
+            // An ARI provider receives no webhooks: its secret only signs events sent through the Data Service.
+            .then((r) => { setOpen(false); if (!ari) onSecret(r.webhookSecret); }, (x: unknown) => { setError(errorText(x)); });
         }}>
           {error ? <Alert kind="error">{error}</Alert> : null}
-          <p className="m-0 text-sm text-fg-muted">{t('tel.kindHint')}</p>
+          <Field label={t('tel.kind')}>
+            <div data-testid="provider-kind-select">
+              <Select aria-label={t('tel.kind')} value={v.kind} onValueChange={(k) => { set({ kind: k === 'asterisk_ari' ? 'asterisk_ari' : 'webhook_ccaas', baseUrl: k === 'asterisk_ari' ? 'http://' : 'https://' }); }}
+                options={[{ value: 'webhook_ccaas', label: t('tel.kind.webhook_ccaas') }, { value: 'asterisk_ari', label: t('tel.kind.asterisk_ari') }]} />
+            </div>
+          </Field>
+          <p className="m-0 text-sm text-fg-muted">{ari ? t('tel.ariHint') : t('tel.kindHint')}</p>
           <Field label={t('tel.name')}><Input value={v.name} maxLength={120} onChange={(e) => { set({ name: e.target.value }); }} required autoFocus /></Field>
-          <Field label={t('tel.baseUrl')}><Input type="url" value={v.baseUrl} maxLength={500} onChange={(e) => { set({ baseUrl: e.target.value }); }} required /></Field>
+          <Field label={ari ? t('tel.ariBaseUrl') : t('tel.baseUrl')}><Input type="url" value={v.baseUrl} maxLength={500} onChange={(e) => { set({ baseUrl: e.target.value }); }} required /></Field>
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label={t('tel.accountId')}><Input value={v.accountId} maxLength={200} onChange={(e) => { set({ accountId: e.target.value }); }} required /></Field>
-            <Field label={t('tel.apiToken')}><Input type="password" autoComplete="off" value={v.apiToken} maxLength={500} onChange={(e) => { set({ apiToken: e.target.value }); }} required /></Field>
+            <Field label={ari ? t('tel.ariUser') : t('tel.accountId')}><Input value={v.accountId} maxLength={200} onChange={(e) => { set({ accountId: e.target.value }); }} required /></Field>
+            <Field label={ari ? t('tel.ariPassword') : t('tel.apiToken')}><Input type="password" autoComplete="off" value={v.apiToken} maxLength={500} onChange={(e) => { set({ apiToken: e.target.value }); }} required /></Field>
           </div>
-          <Field label={t('tel.ips')} hint={t('tel.ipsHint')}><Input value={v.ips} onChange={(e) => { set({ ips: e.target.value }); }} /></Field>
+          {ari ? (
+            <div className="grid gap-3 sm:grid-cols-3">
+              <Field label={t('tel.ariApp')}><Input value={v.appName} maxLength={40} onChange={(e) => { set({ appName: e.target.value }); }} required /></Field>
+              <Field label={t('tel.ariTrunk')} hint={t('tel.ariTrunkHint')}><Input value={v.trunkPrefix} maxLength={80} onChange={(e) => { set({ trunkPrefix: e.target.value }); }} required /></Field>
+              <Field label={t('tel.ariContext')} hint={t('tel.ariContextHint')}><Input value={v.outboundContext} maxLength={80} onChange={(e) => { set({ outboundContext: e.target.value }); }} required /></Field>
+            </div>
+          ) : <Field label={t('tel.ips')} hint={t('tel.ipsHint')}><Input value={v.ips} onChange={(e) => { set({ ips: e.target.value }); }} /></Field>}
           <DialogFooter><Button type="submit" loading={create.isPending} disabled={!valid} data-testid="provider-save">{t('settings.create')}</Button></DialogFooter>
         </form>
       </DialogContent>

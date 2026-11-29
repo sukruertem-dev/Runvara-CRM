@@ -130,6 +130,9 @@ export const UI_CAPABILITIES = [
   'call_center.monitor.whisper',
   'call_center.monitor.barge',
   'call_center.wallboard.view',
+  'data_service.client.manage',
+  'data_service.access_log.read',
+  'dialer.list.manage',
   'mentions.create',
 ] as const;
 

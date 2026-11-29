@@ -582,8 +582,17 @@ export class CrmService {
         SELECT id, kind, value, e164, label, is_primary FROM contact_points WHERE id = ${pointId}`);
       const p = r.rows[0];
       if (!p) throw new ProblemError('INTERNAL');
+      await this.pointChanged(tx, t, type, id, p.e164);
       return { id: p.id, kind: p.kind, value: p.value, e164: p.e164, label: p.label, isPrimary: p.is_primary };
     });
+  }
+
+  /** `contact_point.changed` (docs/events.md): the Data Service drops its cached answers for the tenant (DS-02). The
+   *  number is masked: an event never carries the value. */
+  private async pointChanged(tx: Db, t: TenantRequestContext, ownerType: string, ownerId: string, e164: string | null): Promise<void> {
+    await tx.execute(sql`INSERT INTO outbox_events (tenant_id, type, resource_type, resource_id, actor, payload, correlation_id)
+      VALUES (${t.tenant.id}, 'contact_point.changed', ${ownerType}, ${ownerId}, ${JSON.stringify({ type: 'user', id: t.principal.userId })}::jsonb,
+        ${JSON.stringify({ e164: e164 ? `•••${e164.slice(-4)}` : null })}::jsonb, gen_random_uuid())`);
   }
 
   async insertPoint(tx: Db, t: TenantRequestContext, ownerType: 'account' | 'contact' | 'lead', ownerId: string, p: ContactPointBody): Promise<string> {
@@ -601,8 +610,10 @@ export class CrmService {
     await this.db.withTenant(dbCtx(t), async (tx) => {
       const row = await readCrmRow(tx, t, CRM[type], id, { forUpdate: true });
       await assertCan(tx, t, CRM[type].shape, row.id, 'update');
-      const r = await tx.execute(sql`DELETE FROM contact_points WHERE id = ${pointId} AND owner_type = ${type} AND owner_id = ${id}`);
-      if ((r.rowCount ?? 0) === 0) throw new ProblemError('NOT_FOUND');
+      const r = await tx.execute<{ e164: string | null }>(sql`DELETE FROM contact_points WHERE id = ${pointId} AND owner_type = ${type} AND owner_id = ${id} RETURNING e164`);
+      const gone = r.rows[0];
+      if (!gone) throw new ProblemError('NOT_FOUND');
+      await this.pointChanged(tx, t, type, id, gone.e164);
     });
   }
 

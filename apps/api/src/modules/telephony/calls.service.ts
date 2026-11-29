@@ -96,21 +96,31 @@ export class CallsService {
     } catch (e) {
       throw new ProblemError('VALIDATION_FAILED', (e as Error).message.slice(0, 500));
     }
+    await this.ingestParsed(tenantId, providerId, parsed);
+    return { status: 202 };
+  }
+
+  /** Normalized events of a provider whose tenant is known (webhook, ARI gateway, Data Service ingestion): an inbound
+   *  call counts only through one of the tenant's DIDs (B1). Answers what became of the call events. */
+  async ingestParsed(tenantId: string, providerId: string, parsed: ParsedWebhook): Promise<{ accepted: number; duplicates: number; unrouted: number }> {
+    const out = { accepted: 0, duplicates: 0, unrouted: 0 };
     for (const e of parsed.calls) {
       // An inbound call is routed by its DID, which must be one of this provider's tenant's numbers.
       if (e.direction === 'in') {
         const [r] = await this.db.withAnonymous(async (tx) => (await tx.execute<{ did_tenant: string | null }>(sql`SELECT did_tenant FROM app.telephony_route(${providerId}, ${e.to})`)).rows);
         if (r?.did_tenant !== tenantId) {
           await this.unrouted(providerId, r?.did_tenant ? 'did_of_other_tenant' : 'unknown_did', e.to, JSON.stringify(e));
+          out.unrouted += 1;
           continue;
         }
       }
-      await this.storeEvent(tenantId, providerId, e);
+      if (await this.storeEvent(tenantId, providerId, e)) out.accepted += 1;
+      else out.duplicates += 1;
     }
     for (const r of parsed.recordings) await this.recordingReady(tenantId, providerId, r);
     for (const a of parsed.agents) await this.agentReported(tenantId, providerId, a);
-    await this.db.withTenant(ctx, (tx) => tx.execute(sql`UPDATE telephony_providers SET last_event_at = now() WHERE id = ${providerId}`));
-    return { status: 202 };
+    await this.db.withTenant({ tenantId, userId: null, segments: SYSTEM_SEGMENTS }, (tx) => tx.execute(sql`UPDATE telephony_providers SET last_event_at = now() WHERE id = ${providerId}`));
+    return out;
   }
 
   /** Stores one normalized event (once per provider event id) and applies it. Answers whether it was new. Used by

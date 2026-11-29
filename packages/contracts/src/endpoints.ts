@@ -16,6 +16,7 @@ import * as Q from './quotes';
 import * as BB from './b2b';
 import * as BC from './b2c';
 import * as TL from './telephony';
+import * as DS from './dataservice';
 
 export type HttpMethod = 'get' | 'post' | 'put' | 'patch' | 'delete';
 export type AuthMode = 'none' | 'access' | 'tenant' | 'refresh_cookie';
@@ -467,6 +468,18 @@ export const ENDPOINTS: readonly EndpointSpec[] = [
   { method: 'get', path: '/v1/telephony/status', summary: 'Whether the PBX is reachable (manual mode when not)', tag: 'telephony', auth: 'tenant', responses: { 200: TL.TelephonyStatus }, errors: [401, 403, 404] },
   { method: 'post', path: '/v1/telephony/providers/{id}/reconcile', summary: 'Reconcile with the provider CDR now', tag: 'telephony', auth: 'tenant', responses: { 200: TL.ReconciliationView }, errors: [401, 403, 404, 502] },
   { method: 'get', path: '/v1/telephony/reconciliations', summary: 'Recent reconciliation runs and their differences', tag: 'telephony', auth: 'tenant', responses: { 200: TL.ReconciliationListResponse }, errors: [401, 403, 404] },
+  { method: 'get', path: '/v1/dataservice-clients', summary: 'Data Service clients and the workspace field policy', tag: 'dataservice', auth: 'tenant', responses: { 200: DS.DsClientListResponse }, errors: [401, 403, 404] },
+  { method: 'post', path: '/v1/dataservice-clients', summary: 'Add a Data Service client; answers its key once', tag: 'dataservice', auth: 'tenant', body: DS.DsClientCreate, responses: { 201: DS.DsClientSecret }, errors: [400, 401, 403, 404, 409, 422] },
+  { method: 'patch', path: '/v1/dataservice-clients/{id}', summary: 'Change a client (scopes, segments, fields, addresses, certificate, rate)', tag: 'dataservice', auth: 'tenant', body: DS.DsClientPatch, responses: { 200: DS.DsClientView }, errors: [400, 401, 403, 404, 409, 422] },
+  { method: 'post', path: '/v1/dataservice-clients/{id}/rotate-key', summary: 'A new key for the client (the old one stops at once)', tag: 'dataservice', auth: 'tenant', responses: { 200: DS.DsClientSecret }, errors: [401, 403, 404, 409] },
+  { method: 'post', path: '/v1/dataservice-clients/{id}/revoke', summary: 'Revoke a client', tag: 'dataservice', auth: 'tenant', responses: { 200: DS.DsClientView }, errors: [401, 403, 404] },
+  { method: 'get', path: '/v1/dataservice-clients/access-log', summary: 'Data Service requests (?clientId=&outcome=&cursor=)', tag: 'dataservice', auth: 'tenant', responses: { 200: DS.DsAccessLogResponse }, errors: [400, 401, 403, 404] },
+  { method: 'get', path: '/v1/dataservice-clients/usage', summary: 'Requests, hits, denials and p95 latency per client', tag: 'dataservice', auth: 'tenant', responses: { 200: DS.DsUsageResponse }, errors: [401, 403, 404] },
+  { method: 'get', path: '/v1/dialer/lists', summary: 'Dialer lists in scope', tag: 'dialer', auth: 'tenant', responses: { 200: DS.DialerListListResponse }, errors: [401, 403, 404] },
+  { method: 'post', path: '/v1/dialer/lists', summary: 'Add a dialer list', tag: 'dialer', auth: 'tenant', body: DS.DialerListCreate, responses: { 201: DS.DialerListView }, errors: [400, 401, 403, 404, 409, 422] },
+  { method: 'patch', path: '/v1/dialer/lists/{id}', summary: 'Change a dialer list (If-Match)', tag: 'dialer', auth: 'tenant', body: DS.DialerListPatch, responses: { 200: DS.DialerListView }, errors: [400, 401, 403, 404, 409, 412, 422, 428] },
+  { method: 'delete', path: '/v1/dialer/lists/{id}', summary: 'Delete a dialer list', tag: 'dialer', auth: 'tenant', responses: { 204: null }, errors: [401, 403, 404] },
+  { method: 'get', path: '/v1/dialer/lists/{id}/preview', summary: 'Who the list hands to a dialer now and why others are left out', tag: 'dialer', auth: 'tenant', responses: { 200: DS.DialerListPreview }, errors: [401, 403, 404] },
   { method: 'get', path: '/v1/targets', summary: 'Targets running on a day with their attainment (?on=)', tag: 'targets', auth: 'tenant', responses: { 200: P.TargetListResponse }, errors: [400, 401, 403, 404] },
   { method: 'post', path: '/v1/targets', summary: 'Set a target for a person, team or segment', tag: 'targets', auth: 'tenant', body: P.TargetCreate, responses: { 201: P.TargetView }, errors: [400, 401, 403, 404, 409, 422] },
   { method: 'patch', path: '/v1/targets/{id}', summary: 'Change the target value (If-Match)', tag: 'targets', auth: 'tenant', body: P.TargetPatch, responses: { 200: P.TargetView }, errors: [400, 401, 403, 404, 412, 428] },

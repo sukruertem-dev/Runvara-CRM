@@ -19,7 +19,7 @@ Biçim: Bağlam → Karar → Alternatifler → Sonuçlar. Durum: Önerildi / Ka
 | [0013](0013-giden-http-ve-dosya-depolama.md) | Giden HTTP (SSRF) ve dosya depolama | Önerildi | F4, F5 |
 | [0014](0014-modul-kaydi-kota-adalet-operator.md) | Modül kaydı, kota, adalet, operatör erişimi | Önerildi | F1, G1 |
 | [0015](0015-telefoni-gateway-ve-olay-semasi.md) | Telefoni ağ geçidi ve normalize olay şeması | Önerildi | G7 |
-| [0016](0016-data-servisi.md) | Data Servisi | Önerildi (Q1) | G7 |
+| [0016](0016-data-servisi.md) | Data Servisi | Kabul edildi (Q1, P10c) | G7 |
 | [0017](0017-mention-ve-bildirim.md) | Mention ve bildirim | Önerildi | F4, G6 |
 | [0018](0018-custom-field-ve-formul.md) | Custom field ve formül | Önerildi | F2 |
 | [0019](0019-workflow-ve-status.md) | Status ve workflow motoru | Önerildi | F2 |
@@ -30,3 +30,4 @@ Biçim: Bağlam → Karar → Alternatifler → Sonuçlar. Durum: Önerildi / Ka
 | [0024](0024-on-yuz-yigini-ve-tasarim-sistemi.md) | Ön yüz yığını ve tasarım sistemi | Kabul edildi | Faz 6, G9 |
 | 0025 | AI model seçimi | G11'de yazılacak | G11 |
 | [0026](0026-workflow-duzenleme-yerinde-surum-ve-esleme.md) | Workflow düzenleme: yerinde sürüm ve durum eşleme | Kabul edildi | P6c (ADR-0019'u kısmen değiştirir) |
+| [0027](0027-asterisk-ari-gecidi-api-surecinde.md) | Asterisk ARI ağ geçidi API sürecinde, sağlayıcı başına kira ile | Kabul edildi | P10c (ADR-0015 §1'i kısmen değiştirir) |

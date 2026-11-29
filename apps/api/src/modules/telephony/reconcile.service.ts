@@ -15,7 +15,7 @@ import { TelephonyService, type ProviderRow } from './telephony.service';
 // is completed, a call logged by hand (same agent or number, ±2 min) is joined to it, and differing figures are reported.
 
 type Provider = ProviderRow & { connection_status: 'connected' | 'lost'; connection_changed_at: string | null; last_reconciled_at: string | null };
-type Trigger = 'schedule' | 'reconnect' | 'manual';
+type Trigger = 'schedule' | 'reconnect' | 'manual' | 'import';
 const SCHEDULE_MS = 15 * 60_000;
 const OVERLAP_MS = 10 * 60_000;
 const FIRST_WINDOW_MS = 60 * 60_000;
@@ -68,6 +68,8 @@ export class ReconcileService {
       });
     }
     if (now === 'lost') return;
+    // A provider without a CDR API (Asterisk) is reconciled from the CDR it imports through the Data Service.
+    if (!adapter.capabilities().cdrPull) return;
     if (p.connection_status === 'lost') await this.reconcile(tenantId, providerId, 'reconnect');
     else if (!p.last_reconciled_at || new Date(p.last_reconciled_at).getTime() < Date.now() - SCHEDULE_MS) await this.reconcile(tenantId, providerId, 'schedule');
   }
@@ -112,6 +114,32 @@ export class ReconcileService {
       if (!row) throw new ProblemError('INTERNAL');
       return row;
     });
+  }
+
+  /** CDR imported through the Data Service (DS-05): reconciled like a pulled CDR, recorded as an `import` run.
+   *  Answers the run with how many records were taken and which failed. */
+  async applyCdr(tenantId: string, providerId: string, records: readonly CdrRecord[], heartbeat?: () => Promise<void>): Promise<{ run: ReconRow; failed: { index: number; message: string }[] }> {
+    const ctx = { tenantId, userId: null, segments: SYSTEM_SEGMENTS };
+    const out = { cdr: records.length, created: 0, completed: 0, merged: 0, mismatches: [] as ReconRow['mismatches'] };
+    const failed: { index: number; message: string }[] = [];
+    for (const [index, record] of records.entries()) {
+      // A long file keeps its run's lease (the caller's lease renewal) every 200 records.
+      if (heartbeat && index > 0 && index % 200 === 0) await heartbeat();
+      try {
+        await this.one(tenantId, providerId, record, out);
+      } catch (e) {
+        failed.push({ index, message: (e as Error).message.slice(0, 200) });
+      }
+    }
+    const starts = records.map((r) => new Date(r.startedAt).getTime());
+    const from = new Date(starts.length ? Math.min(...starts) : Date.now());
+    const to = new Date(starts.length ? Math.max(...starts) : Date.now());
+    const run = await this.db.withTenant(ctx, async (tx) => (await tx.execute<ReconRow>(sql`
+      INSERT INTO telephony_reconciliations (tenant_id, provider_id, trigger, window_from, window_to, cdr_count, created_calls, completed_calls, merged_manual, mismatches, error)
+      VALUES (${tenantId}, ${providerId}, 'import', ${from.toISOString()}::timestamptz, ${to.toISOString()}::timestamptz, ${out.cdr}, ${out.created}, ${out.completed},
+        ${out.merged}, ${JSON.stringify(out.mismatches)}::jsonb, ${failed.length ? `${String(failed.length)} records failed` : null}) RETURNING *`)).rows[0]);
+    if (!run) throw new ProblemError('INTERNAL');
+    return { run, failed };
   }
 
   private async one(tenantId: string, providerId: string, r: CdrRecord, out: { created: number; completed: number; merged: number; mismatches: ReconRow['mismatches'] }): Promise<void> {

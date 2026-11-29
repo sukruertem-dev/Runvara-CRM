@@ -46,6 +46,8 @@ export async function createApp(deps: ApiDeps): Promise<NestFastifyApplication> 
     rawBody: true,
     logger: env.LOG_LEVEL === 'silent' ? false : ['error', 'warn'] });
   const fastify = app.getHttpAdapter().getInstance();
+  // P10c: CDR files posted to the Data Service (NDJSON, CSV), kept as text, up to 5 MB.
+  fastify.addContentTypeParser(['application/x-ndjson', 'text/csv'], { parseAs: 'string', bodyLimit: 5 * 1024 * 1024 }, (_req, body, done) => { done(null, body); });
 
 
   fastify.addHook('onSend', (req, reply, _payload, done) => {

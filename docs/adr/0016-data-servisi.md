@@ -1,6 +1,6 @@
 # ADR-0016: Data Servisi (santral/IVR veri erişimi)
 
-- Durum: Önerildi (yorum onayı bekliyor: `assumptions.md` Q1) · Tarih: 2026-11-20 · Kapsam: G7 · Gereksinimler: DS-01…09
+- Durum: Kabul edildi (Q1 onayı 2026-11-28; P10c'de uygulandı, ayrıntı ve sapmalar aşağıda) · Tarih: 2026-11-20 · Kapsam: G7 · Gereksinimler: DS-01…09
 
 ## Karar
 - **Konum:** `apps/api` içinde ayrı Nest modülü, ayrı önek `/dataservice/v1`, ayrı hız sınırı ve ayrı OpenAPI dokümanı; aynı imaj `FLEXA_ROLE=dataservice` ile bağımsız ölçeklenebilir.
@@ -15,6 +15,16 @@
 - **Yönlendirme verisi** (DS-07): `GET /dataservice/v1/routing?phone=` → `ownerExtension`, `segment`, `priority`, `preferredQueue`.
 - **Ölçüm ve audit** (DS-08): istemci başına hız sınırı, kullanım sayacı, her istek `data_service_access_log` (istemci, uç nokta, numara hash'i, sonuç, gecikme, döndürülen alan adları); günlük bölümlenmiş, 90 gün saklama.
 - **Sözleşme testleri** (DS-09): OpenAPI'den üretilen Pact/Schemathesis tarzı testler CI'da; sürüm değişikliği yalnızca ek alanla (geriye uyumlu).
+
+## Uygulama notları (P10c, `docs/p10-plan.md` §17–21)
+- **Yollar:** iki nokta üst üsteli yollar yerine eğik çizgi kullanıldı: `cdr-imports`, `dialer-lists/{id}/export`. Fastify yol parametreleriyle çakışmamak içindir.
+- **Alan politikası:** ayrı `data_service_field_policies` tablosu yok (B134).
+  - Tenant üst sınırı `data_service.field_policy` ayarındadır.
+  - İstemcinin alanları kendi kaydındadır.
+  - Etkin küme ikisinin kesişimidir.
+- **Önbellek:** anahtar kişi, firma, aday, iletişim noktası, görev ve müşteri olaylarıyla artan bir tenant kuşağını içerir. İstemci başına değil, segment kümesi başına önbelleklenir; alan süzgeci okuma anında uygulanır.
+- **Erişim kaydı:** günlük bölümlenmiş değildir. 90 günlük silme günlük iştir (B136).
+- **mTLS:** sertifika parmak izi TLS soketinden ya da güvenilen vekil başlığından okunur (B133).
 
 ## Sonuçlar
 - (+) Santral hiçbir zaman yetki kapsamı dışında veya whitelist dışı veri görmez.

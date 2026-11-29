@@ -21,7 +21,7 @@ jobs:
         with: { node-version: 24, cache: pnpm }
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
-      - name: Design tokens, permission matrix, module catalogue
+      - name: Design tokens, permission matrix, module catalogue, Data Service contract
         run: pnpm check
       - run: pnpm typecheck
       - run: pnpm lint

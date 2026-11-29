@@ -9,16 +9,33 @@ const Phone = z.string().trim().min(3).max(40);
 const Cidr = z.string().regex(/^(\d{1,3}(\.\d{1,3}){3}(\/\d{1,2})?|[0-9a-fA-F:]{2,39})$/);
 
 // ------------------------------------------------------------------ configuration (A33)
-export const ProviderCreate = z
+/** Asterisk ARI (P10c, §22): the Stasis app, how trunk and agent channels are named, where outbound calls go. */
+export const AriOptions = z
   .object({
-    kind: z.literal('webhook_ccaas'),
-    name: z.string().trim().min(1).max(120),
-    baseUrl: z.url().max(500).refine((u) => /^https?:\/\//.test(u), 'http(s) only'),
-    accountId: z.string().trim().min(1).max(200),
-    apiToken: z.string().min(1).max(500),
-    ipAllowlist: z.array(Cidr).max(50).default([]),
+    appName: z.string().regex(/^[A-Za-z0-9_-]{1,40}$/).default('flexa'),
+    /** Channel names of the trunk (the customer's leg) start with this, e.g. `PJSIP/trunk`. */
+    trunkPrefix: z.string().regex(/^[A-Za-z0-9/_.-]{2,80}$/).default('PJSIP/trunk'),
+    /** Dialplan context that dials the customer once the agent's phone answers. */
+    outboundContext: z.string().regex(/^[A-Za-z0-9_-]{1,80}$/).default('from-flexa'),
+    /** Agents' channel technology: an agent channel is `<tech>/<extension>-<n>`. */
+    agentTech: z.enum(['PJSIP', 'SIP', 'IAX2']).default('PJSIP'),
   })
   .strict()
+  .openapi('AriOptions');
+const ProviderBase = {
+  name: z.string().trim().min(1).max(120),
+  baseUrl: z.url().max(500).refine((u) => /^https?:\/\//.test(u), 'http(s) only'),
+  /** CCaaS account id, or the ARI user. */
+  accountId: z.string().trim().min(1).max(200),
+  /** CCaaS API token, or the ARI password. */
+  apiToken: z.string().min(1).max(500),
+  ipAllowlist: z.array(Cidr).max(50).default([]),
+};
+export const ProviderCreate = z
+  .discriminatedUnion('kind', [
+    z.object({ kind: z.literal('webhook_ccaas'), ...ProviderBase }).strict(),
+    z.object({ kind: z.literal('asterisk_ari'), ...ProviderBase, options: AriOptions.default({ appName: 'flexa', trunkPrefix: 'PJSIP/trunk', outboundContext: 'from-flexa', agentTech: 'PJSIP' }) }).strict(),
+  ])
   .openapi('ProviderCreate');
 export const ProviderPatch = z
   .object({
@@ -28,6 +45,8 @@ export const ProviderPatch = z
     apiToken: z.string().min(1).max(500),
     ipAllowlist: z.array(Cidr).max(50),
     status: z.enum(['active', 'disabled']),
+    /** Asterisk ARI only. */
+    options: AriOptions,
   })
   .partial()
   .strict()
@@ -42,6 +61,8 @@ export const ProviderView = z
     capabilities: z.record(z.string(), z.boolean()),
     connection: z.enum(['connected', 'lost']),
     lastReconciledAt: z.string().nullable(),
+    /** Asterisk ARI options (empty for a webhook provider). */
+    options: z.record(z.string(), z.string()),
     version: z.number().int(),
   })
   .openapi('ProviderView');
@@ -199,7 +220,7 @@ export const ManualCall = z
   .openapi('ManualCall');
 export const ReconciliationView = z
   .object({
-    id: Uuid, providerId: Uuid, trigger: z.enum(['schedule', 'reconnect', 'manual']), windowFrom: z.string(), windowTo: z.string(), ranAt: z.string(),
+    id: Uuid, providerId: Uuid, trigger: z.enum(['schedule', 'reconnect', 'manual', 'import']), windowFrom: z.string(), windowTo: z.string(), ranAt: z.string(),
     cdrCount: z.number().int(), createdCalls: z.number().int(), completedCalls: z.number().int(), mergedManual: z.number().int(),
     mismatches: z.array(z.object({ callId: Uuid, field: z.string(), ours: z.number().nullable(), cdr: z.number().nullable() })), error: z.string().nullable(),
   })

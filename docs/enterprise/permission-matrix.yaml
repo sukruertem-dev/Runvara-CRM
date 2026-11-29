@@ -370,7 +370,7 @@ matrix_a:
   - id: A34
     label: Arama kampanyası (dialer) yönetimi
     module: dialer
-    permissions: [dialer.campaign.manage]
+    permissions: [dialer.campaign.manage, dialer.list.manage]
     cells: { admin: "●", manager: "◐ ekip", sales_rep: "—", call_agent: "—", analyst: "—" }
     grants:
       admin:   { mode: full, scope: all, constraints: [consent_required] }
@@ -388,7 +388,7 @@ matrix_a:
   - id: A36
     label: Data Servisi istemci/anahtar yönetimi
     module: data_service
-    permissions: [data_service.client.manage]
+    permissions: [data_service.client.manage, data_service.access_log.read]
     cells: { admin: "●", manager: "—", sales_rep: "—", call_agent: "—", analyst: "—" }
     grants:
       admin: { mode: full, scope: all }

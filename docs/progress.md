@@ -1,5 +1,39 @@
 # İlerleme
 
+## P10c — G7: Data Servisi ve Asterisk ARI · 2026-11-29 · ✅ (CI PR'da çalışacak)
+
+> `docs/p10-plan.md` §17–24. **P10 bitti (G7).** Sıradaki faz `docs/phase-plan.md` sırasıyla P11.
+
+### Yapılanlar
+- **Servis istemcisi (DS-03, DS-08):**
+  - Ayrı anahtar (`fxds_…`, bir kez gösterilir); kapsamlar, segmentler ve alanlar.
+  - IP izin listesi, mTLS sertifika sabitleme (B133) ve istemci başına hız sınırı.
+  - Erişim kaydı yanıtı beklemez; kullanım tablosu; 90 gün saklama (B136).
+- **Lookup ve yönlendirme (DS-01, 02, 04, 07):**
+  - Kayıtlar istemcinin segmentleriyle RLS altında eşleşir.
+  - İki katmanlı alan politikası (B134); izin dışı alan dönmez, kaydedilir ve olay yazılır (SCN-20).
+  - Önbellek tenant kuşağıyla tutulur; 120 ms'de 504.
+  - Öncelik ve açık talep türetimi (B135).
+- **Olay alma (DS-05):** imzalı normalize olaylar webhook hattından işlenir. NDJSON ve CSV CDR içe aktarımı işle mutabakata gider ve idempotenttir.
+- **Arama listeleri (DS-06, B137):** liste yönetimi (A34 `dialer.list.manage`) ve önizleme. Santrale dışa aktarım CSV ya da JSON; rıza, DNC ve arama saatleri uygulanır; denetim kaydına yazılır.
+- **Sözleşme (DS-09):** ayrı OpenAPI (`/dataservice/v1/openapi.json`) ve yayımlanmış kopyası. `scripts/check-dataservice-contract.mjs` yalnızca ek değişikliğe izin verir ve CI'da çalışır.
+- **Asterisk ARI (CC-02, ADR-0027, B138):**
+  - Adaptör: arama başlatma, kapatma, köprü kaydı, PCI duraklatma, snoop ile canlı izleme, kayıt sesi.
+  - Durumlu olay dönüştürücü ve ARI simülatörü (REST + WebSocket).
+  - API sürecinde ağ geçidi: sağlayıcı başına Redis kirası, üstel bekleme ile yeniden bağlanma, ulusal numaraların tenant ülkesine göre çevrilmesi.
+- **Ekranlar:**
+  - Ayarlar → Data Servisi: istemciler, alan politikası, kullanım, erişim kaydı.
+  - Ayarlar → Telefoni: Asterisk santral türü.
+  - Arama listeleri (`/dialer`).
+- **Kılavuzlar:** `docs/integrations/asterisk.md`, `docs/integrations/data-service.md`.
+- **Göç:** `0028_data_service.sql`.
+
+### Testler
+- Birim: `packages/telephony` 13 test (yeni `asterisk.test.ts`: dönüştürücü, simülatör, komutlar).
+- API entegrasyon: yeni `dataservice.int.test.ts` (7 test) ve `asterisk.int.test.ts` (1 uçtan uca test).
+- Performans: `dataservice-lookup.perf.test.ts`, 100 000 kişi. Önbelleksiz p95 18 ms, önbellekli 5 ms (`docs/perf/p10-dataservice-lookup.md`).
+- E2E: yeni `data-service.spec.ts` (axe dahil).
+
 ## P10b — G7: çağrı merkezi işlemleri · 2026-11-29 · ✅ (CI PR'da çalışacak)
 
 > `docs/p10-plan.md` §8–16. Kalan: P10c (Data Servisi ve Asterisk ARI).

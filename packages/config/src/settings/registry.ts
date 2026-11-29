@@ -375,6 +375,27 @@ export const CONFIG_KEYS: readonly ConfigKeyDef[] = [
     default: { enabled: false, notifyAgent: true },
   },
   {
+    key: 'data_service.field_policy',
+    module: 'data_service',
+    schemaVersion: 1,
+    description: 'Data Service field policy (DS-04): the widest set of fields any service client may receive; a client gets only its own fields within it. Minimal by default.',
+    overridableAt: ['tenant'],
+    schema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['allowed'],
+      properties: {
+        allowed: {
+          type: 'array',
+          uniqueItems: true,
+          maxItems: 12,
+          items: { type: 'string', enum: ['displayName', 'segment', 'priority', 'ownerExtension', 'openCaseCount', 'recordType', 'recordId', 'ownerName', 'accountName', 'openCaseSummary', 'preferredQueue', 'lastCallAt'] },
+        },
+      },
+    },
+    default: { allowed: ['displayName', 'segment', 'priority', 'ownerExtension', 'openCaseCount'] },
+  },
+  {
     key: 'sales_b2c.automations',
     module: 'sales_b2c',
     schemaVersion: 1,
