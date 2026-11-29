@@ -42,13 +42,21 @@ export function formatTime(value: string | Date): string {
   return new Intl.DateTimeFormat(prefs.locale, { hour: '2-digit', minute: '2-digit', hour12: prefs.hour12, ...zone() }).format(d);
 }
 
-/** Due-date label: today / tomorrow / yesterday or a short date; `overdue` when an open task is past due. */
+/** The calendar day of an instant in the user's time zone (not the device's), as a day count. */
+function dayIn(x: Date): number {
+  const p = new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit', ...zone() }).formatToParts(x);
+  const v = (type: string): number => Number(p.find((q) => q.type === type)?.value ?? '0');
+  return Math.floor(Date.UTC(v('year'), v('month') - 1, v('day')) / 86_400_000);
+}
+const yearIn = (x: Date): string => new Intl.DateTimeFormat('en-US', { year: 'numeric', ...zone() }).format(x);
+
+/** Due-date label: today / tomorrow / yesterday or a short date, by the user's time zone (NFR-10: the server keeps
+ *  UTC, the day boundary is the user's); `overdue` when an open task is past due. */
 export function dueLabel(iso: string | null | undefined, now = new Date()): { text: string; overdue: boolean } | null {
   if (!iso) return null;
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return null;
-  const day = (x: Date): number => Math.floor(new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime() / 86_400_000);
-  const diff = day(d) - day(now);
+  const diff = dayIn(d) - dayIn(now);
   const text =
     diff === 0
       ? t('common.today')
@@ -56,7 +64,7 @@ export function dueLabel(iso: string | null | undefined, now = new Date()): { te
         ? t('common.tomorrow')
         : diff === -1
           ? t('common.yesterday')
-          : new Intl.DateTimeFormat(prefs.locale, { day: 'numeric', month: 'short', ...(d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) }).format(d);
+          : new Intl.DateTimeFormat(prefs.locale, { day: 'numeric', month: 'short', ...zone(), ...(yearIn(d) === yearIn(now) ? {} : { year: 'numeric' }) }).format(d);
   return { text, overdue: d.getTime() < now.getTime() && diff < 0 };
 }
 

@@ -24,7 +24,7 @@ export const mentionsTr = {
 export const mentionsEn: Record<keyof typeof mentionsTr, string> = {
   'mention.list': 'People and teams you can mention',
   'mention.empty': 'No match who can see this record',
-  'mention.team': 'Team · {count} people',
+  'mention.team': 'Team · {count, plural, one {# person} other {# people}}',
   'mention.grants': 'Will be able to see this record',
   'mention.unknownTeam': 'Unknown team',
   'note.tab': 'Notes',

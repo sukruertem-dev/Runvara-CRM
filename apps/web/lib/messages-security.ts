@@ -149,7 +149,7 @@ export const securityEn: Record<keyof typeof securityTr, string> = {
   'policy.sso.title': 'Single sign-on',
   'policy.sso.required': 'Members sign in with single sign-on only',
   'policy.sso.adminPasswordFallback': 'Admins may also use a password (so an identity provider outage does not lock administration out)',
-  'policy.sso.providers': '{count} enabled providers',
+  'policy.sso.providers': '{count, plural, one {# enabled provider} other {# enabled providers}}',
   'policy.sso.manage': 'Manage providers',
   'policy.warn.title': 'This cannot be saved',
   'policy.warn.selfMfa': 'Turn on two-step verification for your own account before requiring it.',

@@ -18,6 +18,7 @@ import { DsClientsService } from '../dataservice/clients.service';
 import { DsIngestService } from '../dataservice/ingest.service';
 import { DsLookupService } from '../dataservice/lookup.service';
 import { RecordImportService } from '../transfer/record-import.service';
+import { UserPrivacyService } from '../privacy/user-privacy.service';
 import { SlaService } from '../integrations/sla.service';
 import { WebhooksService } from '../integrations/webhooks.service';
 import { DeliveryService } from '../records/delivery.service';
@@ -87,6 +88,7 @@ export class AutomationQueues implements OnModuleInit, OnApplicationShutdown {
     private readonly dsIngest: DsIngestService,
     private readonly dsClients: DsClientsService,
     private readonly imports: RecordImportService,
+    private readonly userPrivacy: UserPrivacyService,
   ) {
     this.events = new Queue(EVENTS_QUEUE, { connection: redis, defaultJobOptions: EVENT_JOB_OPTIONS });
     this.shards = Array.from({ length: env.EVENT_SHARDS }, (_, i) => new Queue(eventShardQueue(i), { connection: redis, defaultJobOptions: EVENT_JOB_OPTIONS }));
@@ -158,6 +160,7 @@ export class AutomationQueues implements OnModuleInit, OnApplicationShutdown {
       else if (job.name === 'ds-imports') await this.dsIngest.sweep();
       else if (job.name === 'ds-log-prune') await this.dsClients.prune();
       else if (job.name === 'record-imports') await this.imports.sweep();
+      else if (job.name === 'privacy-retention') await this.userPrivacy.applyRetention();
       else if (job.name === 'quote-deliver') await this.quotes.deliverDue();
       else if (job.name === 'delivery-watch') await this.delivery.watch();
       else if (job.name === 'target-risk') await this.targets.scanRisk();
@@ -194,6 +197,7 @@ export class AutomationQueues implements OnModuleInit, OnApplicationShutdown {
     void this.slaCheckQueue.upsertJobScheduler('ds-log-prune', { every: 86_400_000 }, { name: 'ds-log-prune' });
     // P11a: record imports waiting, or left by a process that died.
     void this.slaCheckQueue.upsertJobScheduler('record-imports', { every: 60_000 }, { name: 'record-imports' });
+    void this.slaCheckQueue.upsertJobScheduler('privacy-retention', { every: 86_400_000 }, { name: 'privacy-retention' });
     // P10c: the Asterisk ARI event connections (one process per provider, by lease).
     if (this.env.TELEPHONY_GATEWAY) this.ariGateway.start();
     void this.slaCheckQueue.upsertJobScheduler('quote-expire', { every: 3_600_000 }, { name: 'quote-expire' });

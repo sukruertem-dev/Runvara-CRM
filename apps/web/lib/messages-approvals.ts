@@ -139,7 +139,7 @@ export const approvalsEn: Record<keyof typeof approvalsTr, string> = {
   'appr.reject': 'Reject',
   'appr.withdraw': 'Withdraw',
   'appr.note': 'Note (optional)',
-  'appr.decideTitle': 'Decide {count} requests',
+  'appr.decideTitle': '{count, plural, one {Decide # request} other {Decide # requests}}',
   'appr.decided': 'Decision saved.',
   'appr.partial': '{ok} requests decided, {failed} could not be.',
   'appr.withdrawn': 'Request withdrawn.',
@@ -202,6 +202,6 @@ export const approvalsEn: Record<keyof typeof approvalsTr, string> = {
   'tgt.of': '{actual} / {target}',
   'tgt.progress': '{progress}% reached, {elapsed}% of the period passed',
   'tgt.risk': 'Behind',
-  'tgt.other': '{count} opportunities in another currency are not counted.',
+  'tgt.other': '{count, plural, one {# opportunity in another currency is not counted.} other {# opportunities in another currency are not counted.}}',
   'tgt.pick': 'Choose',
 };

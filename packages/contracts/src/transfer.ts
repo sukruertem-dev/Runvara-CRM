@@ -50,3 +50,9 @@ export const ImportView = z
   })
   .openapi('ImportView');
 export const ImportListResponse = z.object({ data: z.array(ImportView) }).openapi('ImportListResponse');
+
+// ------------------------------------------------------------------ a member's personal data (P11a §5, AC-F7-5)
+/** Everything the workspace holds about the person (profile, membership, sessions, sign-ins, notifications, comments). */
+export const UserDataExport = z.object({ generatedAt: z.string(), profile: z.record(z.string(), z.unknown()).nullable() }).loose().openapi('UserDataExport');
+export const UserErase = z.object({ transferTo: Uuid }).strict().openapi('UserErase');
+export const UserEraseResult = z.object({ transferred: z.record(z.string(), z.number().int()), anonymized: z.boolean() }).openapi('UserEraseResult');

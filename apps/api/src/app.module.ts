@@ -76,6 +76,8 @@ import { SearchController } from './modules/search/search.controller';
 import { SearchService } from './modules/search/search.service';
 import { DataExportService } from './modules/transfer/data-export.service';
 import { RecordImportService } from './modules/transfer/record-import.service';
+import { UserPrivacyService } from './modules/privacy/user-privacy.service';
+import { UserPrivacyController } from './modules/privacy/user-privacy.controller';
 import { ExportsController, ImportsController } from './modules/transfer/transfer.controller';
 import { QuotesController } from './modules/quotes/quotes.controller';
 import { QuotesService } from './modules/quotes/quotes.service';
@@ -114,7 +116,7 @@ export class AppModule {
         // Operation routes first: Fastify matches static segments before parameters either way, but keep it explicit.
         CrmOperationsController, AccountsController, ContactsController, LeadsController, OpportunitiesController, CasesController, NotesController,
         AccessAdminController, ...SHARES_CONTROLLERS,
-        GovernanceController, RecordItemsController, ...RECORD_EXTRAS_CONTROLLERS, AutomationController, IntegrationsController, BundleController, UsageController, OperatorController, SupportAccessController, PrivacyController, CatalogController, ApprovalsController, QuotesController, B2bController, ForecastController, CustomersController, OrdersController, CampaignsController, TelephonyController, TelephonyWebhookController, CallsController, CallCenterController, RecordingAudioController, DataServiceController, DataServiceClientsController, DialerListsController, SearchController, ExportsController, ImportsController],
+        GovernanceController, RecordItemsController, ...RECORD_EXTRAS_CONTROLLERS, AutomationController, IntegrationsController, BundleController, UsageController, OperatorController, SupportAccessController, PrivacyController, CatalogController, ApprovalsController, QuotesController, B2bController, ForecastController, CustomersController, OrdersController, CampaignsController, TelephonyController, TelephonyWebhookController, CallsController, CallCenterController, RecordingAudioController, DataServiceController, DataServiceClientsController, DialerListsController, SearchController, ExportsController, ImportsController, UserPrivacyController],
       providers: [
         { provide: ENV, useValue: deps.env },
         { provide: DB, useValue: deps.db },
@@ -158,6 +160,7 @@ export class AppModule {
         SearchService,
         DataExportService,
         RecordImportService,
+        UserPrivacyService,
         PricingService,
         ProvisioningService,
         AuthService,
