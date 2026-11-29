@@ -27,7 +27,7 @@
 - **Yetki:** her tür, okuma predicate'iyle süzülür (`recordPredicate`, ADR-0004). Yetkisiz kayıt sonuçta yoktur, sayıya da girmez. Kapalı modülün türü aranmaz.
 - **Vurgulama:** sunucu adı ve kısa bir özeti parçalar halinde döner (`[{ text, match }]`). İstemci HTML üretmez.
 - **Ekran:** komut paleti tüm türlerde arar; `/search` sayfası türe göre gruplu sonuç gösterir.
-- **Performans:** 100 000 kişi ve görevle p95 < 300 ms (`docs/perf/p11-search.md`).
+- **Performans:** 100 000 kişi ve görevle p95 < 300 ms; ölçüm tek başına çalıştırılır (`docs/perf/p11-search.md`). RLS altında tam metin ve trigram dizinleri aday seçmede kullanılamadığından pay dardır (B145).
 
 ## 2. Dışa aktarma (F7)
 - `GET /v1/exports/{type}?q=&sort=&fields=&format=csv|xlsx`: görev ve CRM türleri.

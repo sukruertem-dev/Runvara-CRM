@@ -187,8 +187,8 @@ Yetki senaryoları ve `SCN-*` testleri `docs/enterprise/permission-matrix.yaml`'
 | **NFR-06** | Sır yönetimi (env doğrulama, şifreli saklama, anahtar döndürme) | M | F1 (F8, G10) | `T-NFR-06-a`<br>`T-NFR-06-b` | unit<br>sec | `packages/config/src/**/env-schema.test.ts`<br>`apps/api/test/security/secrets-management.sec.test.ts` |
 | **NFR-07** | KVKK/GDPR: kullanıcı verisi dışa aktarma ve silme/anonimleştirme | M | F7 | `T-NFR-07-a`<br>`T-NFR-07-b` | int<br>int | `apps/api/test/integration/privacy/user-data-export.int.test.ts`<br>`apps/api/test/integration/privacy/user-anonymization.int.test.ts` |
 | **NFR-08** | Gözlemlenebilirlik: yapılandırılmış log (request-id), OpenTelemetry trace, `/healthz` ve `/readyz` | M | F1 | `T-NFR-08-a`<br>`T-NFR-08-b` | int<br>int | `apps/api/test/integration/observability/health-readiness.int.test.ts`<br>`apps/api/test/integration/observability/otel-trace-log-correlation.int.test.ts` |
-| **NFR-09** | i18n: Türkçe + İngilizce (ICU), eksik çeviri denetimi | M | F7 | `T-NFR-09-a`<br>`T-NFR-09-b` | unit<br>e2e | `packages/i18n/src/**/missing-translation-check.test.ts`<br>`apps/web/e2e/i18n/tr-en-switch.spec.ts` |
-| **NFR-10** | Tarih/saat/para birimi ve saat dilimi doğruluğu (sunucu UTC, istemci yerel) | M | F7 | `T-NFR-10-a`<br>`T-NFR-10-b` | unit<br>int | `packages/i18n/src/**/format-currency-date.test.ts`<br>`apps/api/test/integration/i18n/timezone-correctness.int.test.ts` |
+| **NFR-09** | i18n: Türkçe + İngilizce (ICU), eksik çeviri denetimi | M | F7 | `T-NFR-09-a`<br>`T-NFR-09-b` | unit<br>e2e | `apps/web/lib/i18n.test.ts` (ICU sözdizimi, değişken eşliği, dinamik anahtarlar, çevrilmemiş metin), `apps/worker/src/templates.test.ts` (her e-posta iki dilde)<br>`apps/web/e2e/search-import.spec.ts` |
+| **NFR-10** | Tarih/saat/para birimi ve saat dilimi doğruluğu (sunucu UTC, istemci yerel) | M | F7 | `T-NFR-10-a`<br>`T-NFR-10-b` | unit<br>int | `apps/web/lib/i18n.test.ts` (kullanıcı saat diliminde gün sınırı, yaz saati)<br>`apps/api/test/search.int.test.ts` (Türkçe harf katlama) |
 
 ### 4.7 10.2.2-A Tenant platformu
 
@@ -497,10 +497,10 @@ Kriter sırası spesifikasyondaki "Kabul kriterleri" listesindeki sıradır. `Ba
 | **AC-F6-5** | 10 bin satırlık listede kaydırma akıcı (sanal liste) | F6 | UI-08 | `T-UI-08-a`<br>`T-UI-08-b` |
 | **AC-F6-6** | Açık/koyu tema ve mobilde görsel bozulma yok (ekran görüntüsü regresyonu) | F6 | UI-02, UI-03 | `T-UI-02-a`<br>`T-UI-02-b`<br>`T-UI-03-a` |
 | **AC-F7-1** | Rapor sorguları operasyonel tabloları yormuyor (yük testi) | F7 | NFR-03 | `T-NFR-03-a`<br>`T-NFR-03-b` |
-| **AC-F7-2** | Arama yetkisiz kayıtları döndürmüyor (not: arama için Bölüm 5'te ID yok) | F7 | AZ-01, AZ-07, NFR-04 | `T-AC-F7-2-a` (int: `apps/api/test/integration/search/permission-aware-results.int.test.ts`) |
-| **AC-F7-3** | 50 bin satırlık CSV içe aktarma arka planda tamamlanıyor, hatalı satırlar raporlanıyor (not: import için Bölüm 5'te ID yok) | F7 | API-08, NFR-02 | `T-AC-F7-3-a` (int: `apps/worker/test/integration/import/csv-50k-background-error-report.int.test.ts`) |
+| **AC-F7-2** | Arama yetkisiz kayıtları döndürmüyor (not: arama için Bölüm 5'te ID yok) | F7 | AZ-01, AZ-07, NFR-04 | `T-AC-F7-2-a` (int: `apps/api/test/search.int.test.ts`; perf: `docs/perf/p11-search.md`) |
+| **AC-F7-3** | 50 bin satırlık CSV içe aktarma arka planda tamamlanıyor, hatalı satırlar raporlanıyor (not: import için Bölüm 5'te ID yok) | F7 | API-08, NFR-02 | `T-AC-F7-3-a` (int: `apps/api/test/transfer.int.test.ts`; 50 000 satır: `apps/api/test/perf/import.perf.test.ts` → `docs/perf/p11-import.md`) |
 | **AC-F7-4** | Türkçe karakter ve saat dilimi senaryoları doğru çalışıyor | F7 | NFR-09, NFR-10 | `T-NFR-09-a`<br>`T-NFR-09-b`<br>`T-NFR-10-a`<br>`T-NFR-10-b` |
-| **AC-F7-5** | Kullanıcı silme talebi ilgili kişisel verileri anonimleştiriyor | F7 | NFR-07 | `T-NFR-07-a`<br>`T-NFR-07-b` |
+| **AC-F7-5** | Kullanıcı silme talebi ilgili kişisel verileri anonimleştiriyor | F7 | NFR-07 | `T-NFR-07-a`<br>`T-NFR-07-b` (int: `apps/api/test/user-privacy.int.test.ts`) |
 | **AC-F8-1** | Tüm E2E senaryoları ve CI yeşil (kayıt→onboarding, lead→kazanma, case→SLA ihlali→eskalasyon, görev→workflow→tekrar, import/export) | F8 | DM-08, DM-10, DM-16, DM-19, AU-06 | `T-AC-F8-1-a` (e2e: `apps/web/e2e/flows/signup-onboarding.spec.ts`)<br>`T-AC-F8-1-b` (e2e: `apps/web/e2e/flows/lead-convert-opportunity-won.spec.ts`)<br>`T-AC-F8-1-c` (e2e: `apps/web/e2e/flows/case-sla-breach-escalation.spec.ts`)<br>`T-AC-F8-1-d` (e2e: `apps/web/e2e/flows/task-workflow-recurrence.spec.ts`)<br>`T-AC-F8-1-e` (e2e: `apps/web/e2e/flows/import-export.spec.ts`) |
 | **AC-F8-2** | Performans hedefleri ölçümle belgelendi | F8 | NFR-01, NFR-03 | `T-NFR-01-a`<br>`T-NFR-01-b`<br>`T-AC-F8-2-a` (perf: `perf/k6/task-list-100k.js`) |
 | **AC-F8-3** | Güvenlik kontrol listesinde açık kritik/yüksek bulgu yok | F8 | NFR-04, NFR-05, NFR-06 | `T-NFR-04-a`<br>`T-NFR-04-b`<br>`T-NFR-05-a`<br>`T-NFR-05-b`<br>`T-NFR-05-c` |

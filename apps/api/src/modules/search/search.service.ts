@@ -18,6 +18,8 @@ import { TASK_SHAPE, taskReadPredicate } from '../tasks/tasks.service';
 type SType = (typeof SEARCH_TYPES)[number];
 type Hit = { type: SType; id: string; name: string; body: string | null; seg: 'b2b' | 'b2c' | 'both' | null; via: 'text' | 'fuzzy' | 'contact_point'; score: number };
 const FUZZY_THRESHOLD = 0.4;
+/** Index matches ranked per type: enough for the best results of a common word without ranking thousands of rows. */
+const CANDIDATES = 500;
 
 /** Turkish letters to plain ones, lower case: the same fold as `app.search_fold`, one character for one. */
 const FOLD: Record<string, string> = { 'İ': 'i', 'I': 'i', 'ı': 'i', 'Ş': 's', 'ş': 's', 'Ğ': 'g', 'ğ': 'g', 'Ü': 'u', 'ü': 'u', 'Ö': 'o', 'ö': 'o', 'Ç': 'c', 'ç': 'c', 'Â': 'a', 'â': 'a', 'Î': 'i', 'î': 'i', 'Û': 'u', 'û': 'u' };
@@ -89,19 +91,28 @@ export class SearchService {
     return type === 'task' ? taskReadPredicate(tx, t) : recordPredicate(tx, t, CRM[type].shape, 'read');
   }
 
-  private async byText(tx: Db, t: TenantRequestContext, type: SType, q: string, limit: number): Promise<Hit[]> {
+  /** One type: words (`text`, the stored vector) or, as a second pass, typos in the name (`fuzzy`, trigram). Under RLS
+   *  neither operator may run ahead of the row filters (they are not leakproof), so every row of the tenant's segments
+   *  is checked: the fuzzy pass, the costlier one, runs only when the words found too little (B145). */
+  private async byText(tx: Db, t: TenantRequestContext, type: SType, q: string, limit: number, mode: 'text' | 'fuzzy'): Promise<Hit[]> {
     const d = DEFS[type];
     // Field-level security: a hidden description is neither matched nor shown; the name still is.
     const bodyHidden = hiddenFields(t, type).has('description') || hiddenFields(t, type).has('descriptionText');
     const vector = bodyHidden ? sql`ts_filter(t.fts, '{a}')` : sql`t.fts`;
     const pred = await this.predicate(tx, t, type);
+    // The query written inline (immutable functions of a parameter, folded at plan time), so the GIN indexes on `fts`
+    // and on the folded name are used; candidates are taken from the indexes first (at most 500), then ranked.
+    const ts = sql`(websearch_to_tsquery('simple', app.search_fold(${q})) || websearch_to_tsquery('turkish', ${q}) || websearch_to_tsquery('english', ${q}))`;
+    const f = sql`app.search_fold(${q})`;
     const rows = (await tx.execute<{ id: string; name: string; body: string | null; seg: Hit['seg']; text_hit: boolean; score: number }>(sql`
+      WITH m AS MATERIALIZED (
+        SELECT t.id FROM ${d.from}
+        WHERE ${d.live} AND ${mode === 'text' ? sql`${vector} @@ ${ts}` : sql`${f} <% app.search_fold(${d.name}) AND NOT (${vector} @@ ${ts})`} AND ${pred}
+        LIMIT ${CANDIDATES}
+      )
       SELECT t.id::text AS id, ${d.name} AS name, ${bodyHidden ? sql`NULL::text` : sql`left(${d.body}, 4000)`} AS body, ${d.seg} AS seg,
-        (${vector} @@ q.ts) AS text_hit, (ts_rank(${vector}, q.ts) + word_similarity(q.f, app.search_fold(${d.name})))::float8 AS score
-      FROM ${d.from},
-        (SELECT websearch_to_tsquery('simple', app.search_fold(${q})) || websearch_to_tsquery('turkish', ${q}) || websearch_to_tsquery('english', ${q}) AS ts,
-                app.search_fold(${q}) AS f) q
-      WHERE ${d.live} AND (${vector} @@ q.ts OR q.f <% app.search_fold(${d.name})) AND ${pred}
+        (${vector} @@ ${ts}) AS text_hit, (ts_rank(${vector}, ${ts}) + word_similarity(${f}, app.search_fold(${d.name})))::float8 AS score
+      FROM ${d.from} JOIN m ON m.id = t.id
       ORDER BY score DESC, t.id LIMIT ${limit}`)).rows;
     return rows.map((r) => ({ type, id: r.id, name: r.name, body: r.body, seg: r.seg, via: r.text_hit ? 'text' : 'fuzzy', score: r.score }));
   }
@@ -130,12 +141,17 @@ export class SearchService {
 
   async search(t: TenantRequestContext, query: z.infer<typeof SearchQuery>) {
     const types = this.readable(t, query.types);
-    const hits = types.length === 0 ? [] : await this.db.withTenant(dbCtx(t), async (tx) => {
-      await tx.execute(sql`SELECT set_config('pg_trgm.word_similarity_threshold', ${String(FUZZY_THRESHOLD)}, true)`);
-      const found = await this.byContactPoint(tx, t, types, query.q, query.limit);
-      for (const type of types) found.push(...(await this.byText(tx, t, type, query.q, query.limit)));
-      return found;
-    });
+    // The types are searched side by side (one transaction each); typos only when the words found too little.
+    const pass = (mode: 'text' | 'fuzzy') => Promise.all(types.map((type) => this.db.withTenant(dbCtx(t), async (tx) => {
+      if (mode === 'fuzzy') await tx.execute(sql`SELECT set_config('pg_trgm.word_similarity_threshold', ${String(FUZZY_THRESHOLD)}, true)`);
+      return this.byText(tx, t, type, query.q, query.limit, mode);
+    })));
+    const hits: Hit[] = [];
+    if (types.length) {
+      const [points, words] = await Promise.all([this.db.withTenant(dbCtx(t), (tx) => this.byContactPoint(tx, t, types, query.q, query.limit)), pass('text')]);
+      hits.push(...points, ...words.flat());
+      if (hits.length < query.limit) hits.push(...(await pass('fuzzy')).flat());
+    }
     // One entry per record (a contact point hit outranks the same record's text hit).
     const seen = new Set<string>();
     const data = hits.sort((a, b) => b.score - a.score).filter((h) => {

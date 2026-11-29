@@ -289,6 +289,8 @@ export class RecordImportService {
       if (!dry) await this.crm.create(t, r.type, built.body);
       return { kind: 'created', errors: [] };
     } catch (e) {
+      // The plan's record quota is the same for every remaining row: the import stops there (rows written stay).
+      if (e instanceof ProblemError && e.code === 'QUOTA_EXCEEDED') throw e;
       const message = e instanceof ProblemError ? `${e.code}${e.detail ? `: ${e.detail}` : ''}` : 'the record could not be written';
       if (!(e instanceof ProblemError)) this.log.warn(`import ${r.id} row: ${(e as Error).message}`);
       return { kind: 'failed', errors: [{ field: 'row', message }] };

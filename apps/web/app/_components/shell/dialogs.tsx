@@ -22,20 +22,21 @@ import {
   Select,
   useToast,
 } from '@flexa/ui';
-import { useQuery } from '@tanstack/react-query';
-import { CheckSquare, Clock, Home, Keyboard, Moon, Plus } from 'lucide-react';
+import { Briefcase, Building2, CheckSquare, Clock, Home, Keyboard, LifeBuoy, Moon, Plus, Search, UserRound, UserPlus } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, type FormEvent } from 'react';
-import { ApiError, request } from '../../../lib/api';
+import { ApiError } from '../../../lib/api';
 import { useApp } from '../../../lib/app-context';
 import { messageForCode } from '../../../lib/errors';
 import { endOfDayIso } from '../../../lib/format';
 import { t } from '../../../lib/i18n';
 import { useSetUiPreference } from '../../../lib/config';
 import { usePreferences } from '../../../lib/preferences';
-import { qk } from '../../../lib/query';
+import { recordPath } from '../../../lib/notifications';
 import { readRecent, type RecentItem } from '../../../lib/recent';
-import { rqlString, useCreateTask, useDirectorySearch, type TaskPage } from '../../../lib/tasks';
+import { useGlobalSearch } from '../../../lib/search';
+import { useCreateTask, useDirectorySearch } from '../../../lib/tasks';
+import { Highlighted } from '../highlighted';
 import { menuLabel } from './sidebar';
 import { useShell } from './shell-context';
 
@@ -55,6 +56,8 @@ function useDebounced<T>(value: T, ms: number): T {
 }
 
 /** Cmd/Ctrl+K: navigation, quick actions, recently viewed and a live task search against the API. */
+const TYPE_ICON = { task: CheckSquare, contact: UserRound, account: Building2, lead: UserPlus, opportunity: Briefcase, case: LifeBuoy } as const;
+
 export function CommandPalette() {
   const { paletteOpen, setPaletteOpen, setNewTaskOpen, setHelpOpen } = useShell();
   const { nav, me, can } = useApp();
@@ -72,11 +75,8 @@ export function CommandPalette() {
   }, [paletteOpen, tenantId]);
 
   const hasTasks = nav?.menu.some((m) => m.id === 'tasks') ?? false;
-  const search = useQuery({
-    queryKey: qk.taskSearch(term),
-    queryFn: ({ signal }) => request<TaskPage>(`/v1/tasks?${new URLSearchParams({ q: `title ~ ${rqlString(term)}`, limit: '8', sort: '-updated', fields: 'id,title,status' }).toString()}`, { signal }),
-    enabled: paletteOpen && hasTasks && term.length >= 2,
-  });
+  // Global search (P11a): every record type the caller may read.
+  const search = useGlobalSearch(term, { enabled: paletteOpen, limit: 5 });
 
   function go(path: string): void {
     setPaletteOpen(false);
@@ -94,14 +94,22 @@ export function CommandPalette() {
       footer={<span>{t('palette.footer')}</span>}
     >
       <CommandEmpty>{search.isFetching ? t('palette.searching') : t('common.noResults')}</CommandEmpty>
-      {term.length >= 2 && hasTasks ? (
-        <CommandGroup heading={t('palette.tasks')}>
+      {term.length >= 2 ? (
+        <CommandGroup heading={t('palette.results')}>
           {search.isFetching && !search.data ? <CommandLoading>{t('palette.searching')}</CommandLoading> : null}
-          {search.data?.data.map((task) => (
-            <CommandItem key={task.id} value={`task:${task.id} ${task.title ?? ''}`} keywords={[query]} icon={<CheckSquare size={16} />} onSelect={() => { go(`/tasks/${task.id}`); }}>
-              {task.title}
-            </CommandItem>
-          ))}
+          {search.data?.data.slice(0, 12).map((hit) => {
+            const Icon = TYPE_ICON[hit.type];
+            const label = hit.title.map((p) => p.text).join('');
+            return (
+              <CommandItem key={`${hit.type}:${hit.id}`} value={`${hit.type}:${hit.id} ${label}`} keywords={[query]} icon={<Icon size={16} />}
+                hint={<span className="text-xs text-fg-muted">{t(`search.type.${hit.type}`)}</span>} onSelect={() => { go(recordPath(hit.type, hit.id) ?? '/'); }}>
+                <Highlighted parts={hit.title} />
+              </CommandItem>
+            );
+          })}
+          <CommandItem value={`search-all ${term}`} keywords={[query]} icon={<Search size={16} />} onSelect={() => { go(`/search?q=${encodeURIComponent(term)}`); }}>
+            {t('palette.allResults', { q: term })}
+          </CommandItem>
         </CommandGroup>
       ) : null}
       <CommandGroup heading={t('palette.actions')}>

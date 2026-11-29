@@ -12,6 +12,7 @@ import { downloadExport, useDeletion, useDeletionState, useExports, useStartExpo
 import { formatBytes } from '../../../../lib/platform';
 import { PageContainer } from '../../../_components/app-shell';
 import { SettingsGate, SettingsHeader } from '../_parts/settings-nav';
+import { EraseMember } from './erase-member';
 
 // Data export and workspace deletion (TEN-05, KVKK/GDPR; docs/p7-plan.md §15).
 
@@ -101,6 +102,7 @@ function Data() {
           </div>
         </Card>
       ) : null}
+      <EraseMember />
     </>
   );
 }

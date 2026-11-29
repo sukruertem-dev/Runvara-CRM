@@ -81,6 +81,7 @@
 | `dialer.attempt.completed` / `dialer.campaign.finished` | dialer | outcome, blockedReason | kampanya raporu |
 | `qa.evaluation.completed` | call_qa | score | bildirim (temsilci) |
 | `dataservice.lookup.field_denied` | data_service | fields[] (kaynak: istemci) | audit, webhook (SCN-20) |
+| `import.progress` | core | userIds (yükleyen), processed, total, finished? | içe aktarma ekranı (SSE) |
 | `report.scheduled_sent` / `export.completed` | reporting_advanced | rows, watermark | audit |
 | `ai.summary.generated` / `ai.report.generated` / `ai.fallback_used` | ai_assistant | kind, status | bildirim, ölçüm |
 | `privacy.request_completed` | core | kind (export/erase) | audit |

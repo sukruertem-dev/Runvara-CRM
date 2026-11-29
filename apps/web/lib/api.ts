@@ -139,6 +139,15 @@ export async function openStream(path: string, headers: Record<string, string>, 
 }
 
 /** Authenticated binary download (the tenant logo); refreshes once on 401. */
+/** A file as the request body (imports: CSV or XLSX), JSON answer. */
+export async function requestUpload<T>(path: string, file: Blob, contentType: string): Promise<T> {
+  const build = (): RequestInit => ({ method: 'POST', body: file, headers: { 'content-type': contentType, accept: 'application/json', ...(accessToken ? { authorization: `Bearer ${accessToken}` } : {}) } });
+  let res = await send(path, build());
+  if (res.status === 401 && (await refreshSession())) res = await send(path, build());
+  if (!res.ok) throw await toApiError(res);
+  return (await res.json()) as T;
+}
+
 export async function requestBlob(path: string): Promise<Blob> {
   const build = (): RequestInit => ({ method: 'GET', headers: accessToken ? { authorization: `Bearer ${accessToken}` } : {} });
   let res = await send(path, build());

@@ -1,5 +1,38 @@
 # İlerleme
 
+## P11a — F7: arama, veri taşıma, i18n, kullanıcı KVKK · 2026-11-30 · ✅ (CI PR'da çalışacak)
+
+> `docs/p11-plan.md`. P11 dört adım: P11a (bu), P11b rapor motoru, P11c yönetici paneli ve wallboard, P11d dialer ve QA.
+
+### Yapılanlar
+- **Global arama:**
+  - Görev, kişi, firma, aday, fırsat ve talepte arar. Türkçe harfler sadeleştirilir, Türkçe ve İngilizce kökler eşleşir, adda yazım hatası tolere edilir; e-posta ve telefonla da bulunur (B139, B140).
+  - Her tür liste ile aynı okuma predicate'iyle süzülür (AC-F7-2). Vurgulama sunucuda parçalar halinde üretilir.
+  - Komut paleti tüm türlerde arar; ayrıca `/search` sayfası var.
+- **Dışa aktarma:** CSV (BOM, formül koruması) ya da XLSX. Liste filtresi, kapsamı ve FLS uygulanır; akış olarak yazılır ve denetlenir (B141).
+- **İçe aktarma** (CSV/XLSX, kişi, firma, aday):
+  - Türkçe ve İngilizce başlıklardan sütun eşlemesi önerilir.
+  - Kuru çalıştırma yapılır; mükerrer politikası seçilir.
+  - İş arka planda, parçalar halinde ve yükleyenin yetkisiyle yürür (B142).
+  - İlerleme anlık gösterilir; süreci ölen iş kaldığı yerden devam eder; hatalı satırlar CSV olarak alınır.
+- **`packages/tabular`:** CSV ile ZIP/XLSX okuma ve yazma; bağımlılık yok, XLSX akışla yazılır.
+- **i18n:**
+  - ICU çoğul ve seçim biçimi.
+  - Katalog testi CI'da çalışır: sözdizimi, iki dilde aynı değişkenler, koddaki dinamik anahtarlar, çevrilmemiş metin.
+  - "Bugün/yarın" etiketinde gün sınırı artık kullanıcının saat dilimine göre hesaplanıyor; eskiden cihazın dilimi kullanılıyordu, bu düzeltildi.
+  - Her e-posta şablonunun iki dilde olduğu testle denetleniyor.
+- **Kullanıcı KVKK:** kişinin kendi verisini dışa aktarması; Admin'in üyeyi silmesi (devir, askı, anonimleştirme, B143); saklama süreleri (B144).
+- **Göçler:** `0029_search.sql`, `0030_record_imports.sql`, `0031_user_privacy.sql`.
+
+### Testler
+- Birim:
+  - `packages/tabular` 4 test;
+  - web katalog, ICU ve saat dilimi 7 test;
+  - worker e-posta şablonları 4 test.
+- API entegrasyon: yeni `search.int.test.ts` (1), `transfer.int.test.ts` (3), `user-privacy.int.test.ts` (3).
+- Performans: `search.perf.test.ts` (100 000 kişi ve görev), `import.perf.test.ts` (50 000 satır).
+- E2E: yeni `search-import.spec.ts` (axe dahil).
+
 ## P10c — G7: Data Servisi ve Asterisk ARI · 2026-11-29 · ✅ (CI PR'da çalışacak)
 
 > `docs/p10-plan.md` §17–24. **P10 bitti (G7).** Sıradaki faz `docs/phase-plan.md` sırasıyla P11.

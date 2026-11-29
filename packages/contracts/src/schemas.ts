@@ -133,6 +133,7 @@ export const UI_CAPABILITIES = [
   'data_service.client.manage',
   'data_service.access_log.read',
   'dialer.list.manage',
+  'reports.export',
   'mentions.create',
 ] as const;
 
