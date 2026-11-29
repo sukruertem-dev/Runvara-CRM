@@ -2,7 +2,7 @@ import { Injectable, Inject } from '@nestjs/common';
 import type { DncCreate, ExtensionSet, NumberCreate, ProviderCreate, ProviderPatch, TelephonyQueueCreate, z } from '@flexa/contracts';
 import { decrypt, encrypt } from '@flexa/security';
 import { sql, type Db, type DbHandle } from '@flexa/db';
-import { WebhookCcaasProvider, type TelephonyProvider } from '@flexa/telephony';
+import { AsteriskAriProvider, DEFAULT_ARI_OPTIONS, WebhookCcaasProvider, type AriOptions, type TelephonyProvider } from '@flexa/telephony';
 import { parsePhoneNumberFromString } from 'libphonenumber-js';
 import { randomBytes } from 'node:crypto';
 import { audit } from '../../common/audit';
@@ -20,8 +20,10 @@ export type ProviderRow = {
   id: string; tenant_id: string; kind: 'webhook_ccaas' | 'asterisk_ari'; name: string; base_url: string; account_id: string; api_token_enc: Buffer; webhook_secret_enc: Buffer;
   previous_secret_enc: Buffer | null; previous_valid_until: string | null; ip_allowlist: string[]; status: 'active' | 'disabled'; last_event_at: string | null;
   last_test_at: string | null; last_test_ok: boolean | null; last_test_error: string | null; version: number;
-  connection_status: 'connected' | 'lost'; last_reconciled_at: string | null;
+  connection_status: 'connected' | 'lost'; last_reconciled_at: string | null; options: Record<string, string>;
 };
+/** An ARI provider's options, with the defaults for anything not set. */
+export const ariOptions = (row: Pick<ProviderRow, 'options'>): AriOptions => ({ ...DEFAULT_ARI_OPTIONS, ...row.options });
 const SECRET_OVERLAP_HOURS = 24;
 const iso = (v: string | null): string | null => (v ? new Date(v).toISOString() : null);
 
@@ -43,9 +45,15 @@ export class TelephonyService {
   // ------------------------------------------------------------------ providers
   /** The adapter for a provider row, its credentials decrypted with the tenant key (in memory only). */
   async adapter(tx: Db, row: ProviderRow): Promise<TelephonyProvider> {
+    return this.adapterOf(tx, row);
+  }
+
+  /** The adapter with its concrete type (the ARI gateway needs the ARI-only commands). */
+  async adapterOf(tx: Db, row: ProviderRow): Promise<WebhookCcaasProvider | AsteriskAriProvider> {
     const { key } = await this.provisioning.tenantKey(tx, row.tenant_id);
     const apiToken = decrypt(key, row.api_token_enc, `telephony:${row.id}:token`).toString();
-    return new WebhookCcaasProvider({ baseUrl: row.base_url.endsWith('/') ? row.base_url : `${row.base_url}/`, accountId: row.account_id, apiToken });
+    const cfg = { baseUrl: row.base_url.endsWith('/') ? row.base_url : `${row.base_url}/`, accountId: row.account_id, apiToken };
+    return row.kind === 'asterisk_ari' ? new AsteriskAriProvider(cfg, ariOptions(row)) : new WebhookCcaasProvider(cfg);
   }
 
   /** Current secret, plus the previous one while a rotation overlaps. */
@@ -65,12 +73,14 @@ export class TelephonyService {
   }
 
   private providerView(p: ProviderRow) {
-    const caps = new WebhookCcaasProvider({ baseUrl: 'http://localhost/', accountId: 'x', apiToken: 'x' }).capabilities();
+    const stub = { baseUrl: 'http://localhost/', accountId: 'x', apiToken: 'x' };
+    const caps = (p.kind === 'asterisk_ari' ? new AsteriskAriProvider(stub) : new WebhookCcaasProvider(stub)).capabilities();
     return {
       id: p.id, kind: p.kind, name: p.name, baseUrl: p.base_url, accountId: p.account_id, ipAllowlist: p.ip_allowlist, status: p.status,
       webhookPath: `/v1/telephony/webhooks/${p.id}`, lastEventAt: iso(p.last_event_at),
       lastTest: p.last_test_at ? { at: iso(p.last_test_at) ?? '', ok: p.last_test_ok === true, error: p.last_test_error } : null,
-      capabilities: { ...caps }, connection: p.connection_status, lastReconciledAt: iso(p.last_reconciled_at), version: p.version,
+      capabilities: { ...caps }, connection: p.connection_status, lastReconciledAt: iso(p.last_reconciled_at),
+      options: p.kind === 'asterisk_ari' ? { ...ariOptions(p) } : {}, version: p.version,
     };
   }
 
@@ -102,9 +112,10 @@ export class TelephonyService {
       const id = (await tx.execute<{ id: string }>(sql`SELECT uuidv7() AS id`)).rows[0]?.id ?? '';
       const secret = randomBytes(32).toString('base64url');
       await tx.execute(sql`
-        INSERT INTO telephony_providers (id, tenant_id, kind, name, base_url, account_id, api_token_enc, webhook_secret_enc, key_version, ip_allowlist, created_by)
+        INSERT INTO telephony_providers (id, tenant_id, kind, name, base_url, account_id, api_token_enc, webhook_secret_enc, key_version, ip_allowlist, options, created_by)
         VALUES (${id}, ${t.tenant.id}, ${body.kind}, ${body.name}, ${body.baseUrl}, ${body.accountId}, ${encrypt(key, body.apiToken, `telephony:${id}:token`)},
-          ${encrypt(key, secret, `telephony:${id}:secret`)}, ${version}, ARRAY(SELECT jsonb_array_elements_text(${JSON.stringify(body.ipAllowlist)}::jsonb)), ${t.principal.userId})`);
+          ${encrypt(key, secret, `telephony:${id}:secret`)}, ${version}, ARRAY(SELECT jsonb_array_elements_text(${JSON.stringify(body.ipAllowlist)}::jsonb)),
+          ${JSON.stringify(body.kind === 'asterisk_ari' ? body.options : {})}::jsonb, ${t.principal.userId})`);
       await audit(tx, t.tenant.id, { action: 'telephony.provider_created', actorType: 'user', actorId: t.principal.userId, targetType: 'telephony_provider', targetId: id, details: { kind: body.kind, name: body.name } });
       return { provider: this.providerView(await this.providerRow(tx, id)), webhookSecret: secret };
     });
@@ -114,10 +125,11 @@ export class TelephonyService {
     this.admin(t);
     return this.db.withTenant(dbCtx(t), async (tx) => {
       const p = await this.providerRow(tx, id);
+      if (body.options && p.kind !== 'asterisk_ari') throw new ProblemError('VALIDATION_FAILED', 'options are for Asterisk ARI providers');
       const token = body.apiToken === undefined ? p.api_token_enc : encrypt((await this.provisioning.tenantKey(tx, t.tenant.id)).key, body.apiToken, `telephony:${id}:token`);
       await tx.execute(sql`UPDATE telephony_providers SET name = ${body.name ?? p.name}, base_url = ${body.baseUrl ?? p.base_url}, account_id = ${body.accountId ?? p.account_id},
         api_token_enc = ${token}, ip_allowlist = ARRAY(SELECT jsonb_array_elements_text(${JSON.stringify(body.ipAllowlist ?? p.ip_allowlist)}::jsonb)),
-        status = ${body.status ?? p.status}, version = version + 1 WHERE id = ${id}`);
+        status = ${body.status ?? p.status}, options = ${JSON.stringify(body.options ?? p.options)}::jsonb, version = version + 1 WHERE id = ${id}`);
       await audit(tx, t.tenant.id, { action: 'telephony.provider_updated', actorType: 'user', actorId: t.principal.userId, targetType: 'telephony_provider', targetId: id, details: { fields: Object.keys(body).filter((k) => k !== 'apiToken').concat(body.apiToken ? ['apiToken'] : []) } });
       return this.providerView(await this.providerRow(tx, id));
     });

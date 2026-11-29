@@ -65,6 +65,13 @@ import { CallCenterService } from './modules/telephony/call-center.service';
 import { ReconcileService } from './modules/telephony/reconcile.service';
 import { RecordingsService } from './modules/telephony/recordings.service';
 import { TelephonyService } from './modules/telephony/telephony.service';
+import { AriGatewayService } from './modules/telephony/ari-gateway.service';
+import { DataServiceClientsController, DataServiceController, DialerListsController } from './modules/dataservice/dataservice.controller';
+import { DsClientsService } from './modules/dataservice/clients.service';
+import { DialerListsService } from './modules/dataservice/dialer.service';
+import { DataServiceGuard, DsAccessLog, DsClientResolver } from './modules/dataservice/ds-auth';
+import { DsIngestService } from './modules/dataservice/ingest.service';
+import { DsLookupService } from './modules/dataservice/lookup.service';
 import { QuotesController } from './modules/quotes/quotes.controller';
 import { QuotesService } from './modules/quotes/quotes.service';
 import { CatalogController } from './modules/catalog/catalog.controller';
@@ -102,7 +109,7 @@ export class AppModule {
         // Operation routes first: Fastify matches static segments before parameters either way, but keep it explicit.
         CrmOperationsController, AccountsController, ContactsController, LeadsController, OpportunitiesController, CasesController, NotesController,
         AccessAdminController, ...SHARES_CONTROLLERS,
-        GovernanceController, RecordItemsController, ...RECORD_EXTRAS_CONTROLLERS, AutomationController, IntegrationsController, BundleController, UsageController, OperatorController, SupportAccessController, PrivacyController, CatalogController, ApprovalsController, QuotesController, B2bController, ForecastController, CustomersController, OrdersController, CampaignsController, TelephonyController, TelephonyWebhookController, CallsController, CallCenterController, RecordingAudioController],
+        GovernanceController, RecordItemsController, ...RECORD_EXTRAS_CONTROLLERS, AutomationController, IntegrationsController, BundleController, UsageController, OperatorController, SupportAccessController, PrivacyController, CatalogController, ApprovalsController, QuotesController, B2bController, ForecastController, CustomersController, OrdersController, CampaignsController, TelephonyController, TelephonyWebhookController, CallsController, CallCenterController, RecordingAudioController, DataServiceController, DataServiceClientsController, DialerListsController],
       providers: [
         { provide: ENV, useValue: deps.env },
         { provide: DB, useValue: deps.db },
@@ -135,6 +142,14 @@ export class AppModule {
         RecordingsService,
         CallCenterService,
         ReconcileService,
+        AriGatewayService,
+        DsClientResolver,
+        DsAccessLog,
+        DataServiceGuard,
+        DsLookupService,
+        DsClientsService,
+        DialerListsService,
+        DsIngestService,
         PricingService,
         ProvisioningService,
         AuthService,

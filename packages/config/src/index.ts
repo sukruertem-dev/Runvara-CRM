@@ -69,6 +69,11 @@ export const apiEnvSchema = commonEnvSchema.extend({
   VAPID_PUBLIC_KEY: blank(z.string().regex(/^[A-Za-z0-9_-]{87}$/)),
   VAPID_PRIVATE_KEY: blank(z.string().regex(/^[A-Za-z0-9_-]{43}$/)),
   VAPID_SUBJECT: z.string().regex(/^(mailto:|https:)/).default('mailto:no-reply@flexa.local'),
+  /** Data Service mTLS (B133): the header in which the TLS-terminating proxy passes the client certificate's SHA-256
+   *  (hex). The proxy must strip it from incoming requests. Empty = only certificates on a direct TLS socket count. */
+  DATASERVICE_CLIENT_CERT_HEADER: z.string().regex(/^[a-z0-9-]{0,64}$/).default(''),
+  /** Hold the Asterisk ARI event connections in this process (with the event consumers; one per provider by lease). */
+  TELEPHONY_GATEWAY: bool.default(true),
 }).refine((e) => !(e.NODE_ENV === 'production' && e.OIDC_ALLOW_INSECURE_LOCALHOST), {
   message: 'OIDC_ALLOW_INSECURE_LOCALHOST must be false in production',
   path: ['OIDC_ALLOW_INSECURE_LOCALHOST'],

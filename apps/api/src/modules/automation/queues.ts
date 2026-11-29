@@ -13,6 +13,10 @@ import { CallCenterService } from '../telephony/call-center.service';
 import { CallsService } from '../telephony/calls.service';
 import { ReconcileService } from '../telephony/reconcile.service';
 import { RecordingsService } from '../telephony/recordings.service';
+import { AriGatewayService } from '../telephony/ari-gateway.service';
+import { DsClientsService } from '../dataservice/clients.service';
+import { DsIngestService } from '../dataservice/ingest.service';
+import { DsLookupService } from '../dataservice/lookup.service';
 import { SlaService } from '../integrations/sla.service';
 import { WebhooksService } from '../integrations/webhooks.service';
 import { DeliveryService } from '../records/delivery.service';
@@ -77,6 +81,10 @@ export class AutomationQueues implements OnModuleInit, OnApplicationShutdown {
     private readonly callCenter: CallCenterService,
     private readonly reconcile: ReconcileService,
     private readonly recordings: RecordingsService,
+    private readonly ariGateway: AriGatewayService,
+    private readonly dsLookup: DsLookupService,
+    private readonly dsIngest: DsIngestService,
+    private readonly dsClients: DsClientsService,
   ) {
     this.events = new Queue(EVENTS_QUEUE, { connection: redis, defaultJobOptions: EVENT_JOB_OPTIONS });
     this.shards = Array.from({ length: env.EVENT_SHARDS }, (_, i) => new Queue(eventShardQueue(i), { connection: redis, defaultJobOptions: EVENT_JOB_OPTIONS }));
@@ -145,6 +153,8 @@ export class AutomationQueues implements OnModuleInit, OnApplicationShutdown {
         await this.callCenter.remindCallbacks();
         await this.callCenter.wrapUpTimers();
       } else if (job.name === 'recordings-sweep') await this.recordings.sweep();
+      else if (job.name === 'ds-imports') await this.dsIngest.sweep();
+      else if (job.name === 'ds-log-prune') await this.dsClients.prune();
       else if (job.name === 'quote-deliver') await this.quotes.deliverDue();
       else if (job.name === 'delivery-watch') await this.delivery.watch();
       else if (job.name === 'target-risk') await this.targets.scanRisk();
@@ -176,6 +186,11 @@ export class AutomationQueues implements OnModuleInit, OnApplicationShutdown {
     void this.slaCheckQueue.upsertJobScheduler('telephony-health', { every: 60_000 }, { name: 'telephony-health' });
     void this.slaCheckQueue.upsertJobScheduler('call-center-tick', { every: 60_000 }, { name: 'call-center-tick' });
     void this.slaCheckQueue.upsertJobScheduler('recordings-sweep', { every: 300_000 }, { name: 'recordings-sweep' });
+    // P10c: CDR imports this process did not finish; the Data Service access log past 90 days (B136).
+    void this.slaCheckQueue.upsertJobScheduler('ds-imports', { every: 60_000 }, { name: 'ds-imports' });
+    void this.slaCheckQueue.upsertJobScheduler('ds-log-prune', { every: 86_400_000 }, { name: 'ds-log-prune' });
+    // P10c: the Asterisk ARI event connections (one process per provider, by lease).
+    if (this.env.TELEPHONY_GATEWAY) this.ariGateway.start();
     void this.slaCheckQueue.upsertJobScheduler('quote-expire', { every: 3_600_000 }, { name: 'quote-expire' });
     // E-mails of sent quotes the mail queue did not take.
     void this.slaCheckQueue.upsertJobScheduler('quote-deliver', { every: 60_000 }, { name: 'quote-deliver' });
@@ -201,10 +216,18 @@ export class AutomationQueues implements OnModuleInit, OnApplicationShutdown {
     await this.webhooks.process(event).catch((e: unknown) => { errors.push(e); });
     await this.quota.process(event).catch((e: unknown) => { errors.push(e); });
     await this.push.process(event).catch((e: unknown) => { errors.push(e); });
+    await this.dataServiceCache(event).catch((e: unknown) => { errors.push(e); });
     // Realtime fan-out is best effort (at least once): clients refetch through REST.
     await this.stream.publish(event).catch((e: unknown) => { this.log.warn(`realtime publish failed: ${(e as Error).message}`); });
     const first = errors[0];
     if (first !== undefined) throw first instanceof Error ? first : new Error('event consumer failed');
+  }
+
+  /** DS-02: a change to what a lookup answers starts a new cache generation of the tenant (answers are rebuilt);
+   *  a configuration change reloads the field policy. */
+  private async dataServiceCache(event: { tenantId: string; type: string }): Promise<void> {
+    if (event.type === 'config.changed') this.dsLookup.forgetTenant(event.tenantId);
+    if (/^(contact|account|lead|task|customer|contact_point)\.|^record\.merged$/.test(event.type)) await this.dsLookup.bumpGeneration(event.tenantId);
   }
 
   async upsertSchedule(tenantId: string, ruleId: string, cron: string, timezone: string): Promise<void> {

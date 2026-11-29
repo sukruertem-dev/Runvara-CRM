@@ -22,4 +22,5 @@ Bu depo **Flexa** (eski çalışma adı Runvara; çok kiracılı CRM + görev y�
 node scripts/contrast-report.mjs --write docs/contrast-report.md
 node scripts/check-permission-matrix.mjs
 node scripts/check-module-catalog.mjs
+node scripts/check-dataservice-contract.mjs
 ```
