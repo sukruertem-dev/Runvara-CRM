@@ -15,6 +15,7 @@ import * as P from './approvals';
 import * as Q from './quotes';
 import * as BB from './b2b';
 import * as BC from './b2c';
+import * as TL from './telephony';
 
 export type HttpMethod = 'get' | 'post' | 'put' | 'patch' | 'delete';
 export type AuthMode = 'none' | 'access' | 'tenant' | 'refresh_cookie';
@@ -428,6 +429,25 @@ export const ENDPOINTS: readonly EndpointSpec[] = [
   { method: 'get', path: '/v1/sales/b2c/coupons/check', summary: 'Would this coupon apply to this customer now (?code=&customerId=)', tag: 'campaigns', auth: 'tenant', responses: { 200: BC.CouponCheck }, errors: [400, 401, 404] },
   { method: 'get', path: '/v1/sales/b2c/rfm', summary: 'RFM segments of readable customers and the customers of one (?segment=&limit=)', tag: 'rfm', auth: 'tenant', responses: { 200: BC.RfmSummary }, errors: [400, 401, 403, 404] },
   { method: 'post', path: '/v1/sales/b2c/rfm/recompute', summary: 'Recompute RFM now and run the win-back automation (Admin)', tag: 'rfm', auth: 'tenant', responses: { 200: BC.RfmSummary }, errors: [401, 403, 404] },
+  { method: 'get', path: '/v1/telephony/config', summary: 'Providers, DIDs, queues and extensions of the workspace', tag: 'telephony', auth: 'tenant', responses: { 200: TL.TelephonyConfigView }, errors: [401, 403, 404] },
+  { method: 'post', path: '/v1/telephony/providers', summary: 'Add a provider; answers the webhook secret once', tag: 'telephony', auth: 'tenant', body: TL.ProviderCreate, responses: { 201: TL.ProviderSecret }, errors: [400, 401, 403, 404] },
+  { method: 'patch', path: '/v1/telephony/providers/{id}', summary: 'Change a provider', tag: 'telephony', auth: 'tenant', body: TL.ProviderPatch, responses: { 200: TL.ProviderView }, errors: [400, 401, 403, 404] },
+  { method: 'post', path: '/v1/telephony/providers/{id}/rotate-secret', summary: 'A new webhook secret (the old one keeps working for 24 hours)', tag: 'telephony', auth: 'tenant', responses: { 200: TL.ProviderSecret }, errors: [401, 403, 404] },
+  { method: 'post', path: '/v1/telephony/providers/{id}/test', summary: 'Connection test against the provider', tag: 'telephony', auth: 'tenant', responses: { 200: TL.ProviderTest }, errors: [401, 403, 404] },
+  { method: 'post', path: '/v1/telephony/numbers', summary: 'Add a DID (a number held by one workspace only)', tag: 'telephony', auth: 'tenant', body: TL.NumberCreate, responses: { 201: TL.TelephonyConfigView }, errors: [400, 401, 403, 404, 409, 422] },
+  { method: 'delete', path: '/v1/telephony/numbers/{id}', summary: 'Remove a DID', tag: 'telephony', auth: 'tenant', responses: { 200: TL.TelephonyConfigView }, errors: [401, 403, 404] },
+  { method: 'post', path: '/v1/telephony/queues', summary: 'Add a queue', tag: 'telephony', auth: 'tenant', body: TL.TelephonyQueueCreate, responses: { 201: TL.TelephonyConfigView }, errors: [400, 401, 403, 404, 409] },
+  { method: 'put', path: '/v1/telephony/extensions', summary: 'Map an extension to a user', tag: 'telephony', auth: 'tenant', body: TL.ExtensionSet, responses: { 200: TL.TelephonyConfigView }, errors: [400, 401, 403, 404, 409] },
+  { method: 'delete', path: '/v1/telephony/extensions/{providerId}/{extension}', summary: 'Remove an extension mapping', tag: 'telephony', auth: 'tenant', responses: { 200: TL.TelephonyConfigView }, errors: [401, 403, 404] },
+  { method: 'post', path: '/v1/telephony/webhooks/{providerId}', summary: 'Provider callbacks (signed; the tenant comes from the provider and the DID, never from the body)', tag: 'telephony', auth: 'none', responses: { 202: null }, errors: [400, 401, 403, 404, 429] },
+  { method: 'get', path: '/v1/telephony/dnc', summary: 'Numbers never to be called', tag: 'telephony', auth: 'tenant', responses: { 200: TL.DncListResponse }, errors: [401, 403, 404] },
+  { method: 'post', path: '/v1/telephony/dnc', summary: 'Add a number to the do-not-call list', tag: 'telephony', auth: 'tenant', body: TL.DncCreate, responses: { 201: TL.DncListResponse }, errors: [400, 401, 403, 404, 422] },
+  { method: 'delete', path: '/v1/telephony/dnc/{e164}', summary: 'Remove a number from the do-not-call list', tag: 'telephony', auth: 'tenant', responses: { 200: TL.DncListResponse }, errors: [401, 403, 404] },
+  { method: 'get', path: '/v1/calls', summary: 'Calls the caller may see (own, team, all) (?status=&mine=&cursor=&limit=)', tag: 'calls', auth: 'tenant', responses: { 200: TL.CallListResponse }, errors: [400, 401, 403, 404] },
+  { method: 'post', path: '/v1/calls', summary: 'Click-to-call: checks the do-not-call list, consent and calling hours, then dials', tag: 'calls', auth: 'tenant', body: TL.ClickToCall, responses: { 201: TL.CallView }, errors: [400, 401, 403, 404, 422, 502] },
+  { method: 'get', path: '/v1/calls/{id}', summary: 'One call', tag: 'calls', auth: 'tenant', responses: { 200: TL.CallView }, errors: [401, 404] },
+  { method: 'get', path: '/v1/calls/{id}/screen-pop', summary: 'The caller as the agent may see them: readable matches, or unknown', tag: 'calls', auth: 'tenant', responses: { 200: TL.ScreenPop }, errors: [401, 403, 404] },
+  { method: 'put', path: '/v1/calls/{id}/related', summary: 'Link the call to one of the records the agent may read', tag: 'calls', auth: 'tenant', body: TL.CallLink, responses: { 200: TL.CallView }, errors: [400, 401, 403, 404] },
   { method: 'get', path: '/v1/targets', summary: 'Targets running on a day with their attainment (?on=)', tag: 'targets', auth: 'tenant', responses: { 200: P.TargetListResponse }, errors: [400, 401, 403, 404] },
   { method: 'post', path: '/v1/targets', summary: 'Set a target for a person, team or segment', tag: 'targets', auth: 'tenant', body: P.TargetCreate, responses: { 201: P.TargetView }, errors: [400, 401, 403, 404, 409, 422] },
   { method: 'patch', path: '/v1/targets/{id}', summary: 'Change the target value (If-Match)', tag: 'targets', auth: 'tenant', body: P.TargetPatch, responses: { 200: P.TargetView }, errors: [400, 401, 403, 404, 412, 428] },

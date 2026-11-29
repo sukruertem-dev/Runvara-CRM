@@ -67,9 +67,10 @@
 | `campaign.started` | sales_b2c | campaignId, sent | otomasyon |
 | `customer.rfm_recomputed` | sales_b2c | customers, segmentChanges | otomasyon (geri kazanım) |
 | `target.at_risk` | sales_tracking | targetId, progress, expected | Yönetici bildirimi |
-| `call.ringing` | call_center | callId, direction, match (known/multiple/unknown) | ekran açma (SSE), wallboard |
+| `call.ringing` | call_center | callId, userIds (temsilci) — kayıt bilgisi taşımaz; ekran açma yetkiyle ayrıca sorulur | ekran açma (SSE), wallboard |
 | `call.answered` / `call.held` / `call.resumed` / `call.transferred` | call_center | agentUserId | wallboard, durum |
-| `call.ended` | call_center | durationSec, holdSec, cause | aktivite, SLA, rapor, dialer |
+| `call.answered` (P10a) | call_center | callId, userIds | ekran açma (SSE) |
+| `call.ended` | call_center | callId, userIds (süreler çağrıdan okunur) | aktivite, SLA, rapor, dialer |
 | `call.wrapped_up` | call_center | dispositionCode, followUp | görev/geri arama üretimi |
 | `recording.ready` | call_center | recordingId | QA örnekleme |
 | `agent.state_changed` | call_center | from, to, reason | wallboard, santral senkronu |

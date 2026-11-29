@@ -19,4 +19,5 @@ export * from './approvals';
 export * from './quotes';
 export * from './b2b';
 export * from './b2c';
+export * from './telephony';
 export * from './pricing';

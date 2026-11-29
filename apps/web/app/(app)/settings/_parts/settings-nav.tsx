@@ -43,6 +43,7 @@ const GROUPS: readonly { label: MessageKey; items: readonly Item[] }[] = [
       { href: '/settings/roles', label: 'settings.roles', anyOf: ['authz.matrix.read'] },
       { href: '/settings/approvals', label: 'settings.approvals', anyOf: ['tenant.config.read'], module: 'sales_b2b' },
       { href: '/settings/pipelines', label: 'settings.pipelines', anyOf: ['tenant.config.read'], module: 'crm' },
+      { href: '/settings/telephony', label: 'settings.telephony', anyOf: ['call_center.telephony.configure'], module: 'call_center' },
       { href: '/settings/quotes', label: 'settings.quotes', anyOf: ['tenant.config.read'], module: 'sales_b2b' },
       { href: '/settings/history', label: 'settings.history', anyOf: ['tenant.config.read'] },
       { href: '/settings/transfer', label: 'settings.transfer', anyOf: ['tenant.config.read'] },

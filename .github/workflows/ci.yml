@@ -72,6 +72,8 @@ jobs:
         # the suite itself. Rate limiting is verified by the API integration tests.
         env: { RATE_LIMIT_PER_MINUTE: '20000', AUTH_RATE_LIMIT_PER_MINUTE: '2000' }
       - run: pnpm install --frozen-lockfile --filter @flexa/web...
+      # The PBX simulator the call specs drive (calls.spec.ts) is imported from its built package.
+      - run: pnpm --filter @flexa/telephony build
       - run: pnpm --filter @flexa/web exec playwright install --with-deps chromium
       - run: pnpm e2e
         env: { CI: 'true' }

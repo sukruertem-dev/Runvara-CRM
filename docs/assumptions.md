@@ -6,8 +6,8 @@
 
 | # | Konu | Varsayım |
 |---|---|---|
-| A01 | "Data Servisi" | Santral/IVR için güvenli lookup + olay alma + toplu senkron (DS-01…09), ADR-0016 — **Q1 ile teyit isteniyor** |
-| A02 | İlk santral | Asterisk (ARI) + genel webhook CCaaS (Twilio uyumlu sözleşme) — **Q2 ile teyit isteniyor** |
+| A01 | "Data Servisi" | Santral/IVR için güvenli lookup + olay alma + toplu senkron (DS-01…09), ADR-0016 — Q1: onaylandı (2026-11-28, P10 planı) |
+| A02 | İlk santral | Asterisk (ARI) + genel webhook CCaaS (Twilio uyumlu sözleşme) — Q2: onaylandı (2026-11-28): webhook CCaaS P10a, Asterisk P10c |
 | A03 | Softphone | İlk sürümde isteğe bağlı; CTI birincil |
 | A04 | Tenant izolasyonu | Paylaşımlı şema + RLS; kurumsal ayrı şema/DB yalnızca hazırlık (ADR-0003) |
 | A05 | Yönetici birden çok ekip | Evet |
@@ -159,3 +159,7 @@
 | B121 | Çakışma kuralı | Otomatik kampanya indirimi ile kupon toplanır; biri birleşmez işaretliyse büyük olan tek başına geçerli; üst sınır %100 | p9-plan §40 |
 | B122 | RFM eşikleri | Mutlak bantlar (R: 30/60/90 gün ve uyku eşiği; F: 1/2/3/5/10 sipariş); M göreli beşte birlik dilim. İptal ve iade edilmiş siparişler sayılmaz | p9-plan §42 |
 | B123 | B2C otomasyonları | Yerleşik üç otomasyon, varsayılan kapalı; her konu için bir kez; e-posta yalnızca izinle. İleti dili şimdilik Türkçe şablon | p9-plan §43 |
+| B124 | B2C aday ve firmayı aramak | Rıza kişide tutulur; B2C aday ya da firma için kayıtlı rıza olamayacağından tıkla-ara `CONSENT_REQUIRED` döner (önce kişiye dönüştürülür) | p10-plan §5 |
+| B125 | Çağrının görünürlüğü | Çağrıyı alan temsilci onu müşterisi kim olursa olsun görür; müşteri kaydı yalnızca kaydı okuyabilene gösterilir. Çağrıda segment kuralı yok; bağlı kaydın segmenti `customer_segment` olarak raporlar için tutulur | p10-plan §4 |
+| B126 | Çağrının zaman çizelgesine yazılması | Olaylar tamam görünce yazılır (cevaplanan çağrıda cevap var, açık bekleme yok); 5 dakikada tamamlanmayan çağrıyı periyodik iş eldeki bilgiyle yazar | p10-plan §6 |
+| B127 | Webhook CCaaS sözleşmesi | Twilio benzeri JSON durum geri çağrıları ve `X-Flexa-Signature` HMAC imzası; yerel sağlayıcılar (Netgsm, Verimor) bu sözleşmeye bir uyarlayıcıyla bağlanır (G7 sonrası) | p10-plan §1 |

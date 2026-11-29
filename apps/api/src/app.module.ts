@@ -58,6 +58,9 @@ import { OrdersService } from './modules/customers/orders.service';
 import { CampaignsController } from './modules/customers/campaigns.controller';
 import { CampaignsService } from './modules/customers/campaigns.service';
 import { RfmService } from './modules/customers/rfm.service';
+import { CallsController, TelephonyController, TelephonyWebhookController } from './modules/telephony/telephony.controller';
+import { CallsService } from './modules/telephony/calls.service';
+import { TelephonyService } from './modules/telephony/telephony.service';
 import { QuotesController } from './modules/quotes/quotes.controller';
 import { QuotesService } from './modules/quotes/quotes.service';
 import { CatalogController } from './modules/catalog/catalog.controller';
@@ -95,7 +98,7 @@ export class AppModule {
         // Operation routes first: Fastify matches static segments before parameters either way, but keep it explicit.
         CrmOperationsController, AccountsController, ContactsController, LeadsController, OpportunitiesController, CasesController, NotesController,
         AccessAdminController, ...SHARES_CONTROLLERS,
-        GovernanceController, RecordItemsController, ...RECORD_EXTRAS_CONTROLLERS, AutomationController, IntegrationsController, BundleController, UsageController, OperatorController, SupportAccessController, PrivacyController, CatalogController, ApprovalsController, QuotesController, B2bController, ForecastController, CustomersController, OrdersController, CampaignsController],
+        GovernanceController, RecordItemsController, ...RECORD_EXTRAS_CONTROLLERS, AutomationController, IntegrationsController, BundleController, UsageController, OperatorController, SupportAccessController, PrivacyController, CatalogController, ApprovalsController, QuotesController, B2bController, ForecastController, CustomersController, OrdersController, CampaignsController, TelephonyController, TelephonyWebhookController, CallsController],
       providers: [
         { provide: ENV, useValue: deps.env },
         { provide: DB, useValue: deps.db },
@@ -123,6 +126,8 @@ export class AppModule {
         OrdersService,
         CampaignsService,
         RfmService,
+        TelephonyService,
+        CallsService,
         PricingService,
         ProvisioningService,
         AuthService,

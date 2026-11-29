@@ -40,6 +40,7 @@ import { DiscountPanel } from '../../../../_components/discount-panel';
 import { QuotesPanel } from '../../../../_components/quotes-panel';
 import { B2bPanels } from '../../../../_components/b2b-panels';
 import { PulsePanel } from '../../../../_components/pulse-panel';
+import { CallButton } from '../../../../_components/call-button';
 import { CustomerPanels } from '../../../../_components/customer-panels';
 import { BuyingRoles } from '../../../../_components/buying-roles';
 import { NotesPanel } from '../../../../_components/notes-panel';
@@ -331,8 +332,9 @@ export default function CrmRecordPage() {
               <p className="m-0 mb-1 text-xs font-semibold text-fg-muted">{t('crm.contactPoints')}</p>
               <ul className="m-0 list-none p-0 text-sm">
                 {(r['contactPoints'] as { id: string; kind: string; value: string }[]).map((p) => (
-                  <li key={p.id} className="truncate">
-                    {p.kind === 'email' ? <a href={`mailto:${p.value}`}>{p.value}</a> : <a href={`tel:${p.value}`}>{p.value}</a>}
+                  <li key={p.id} className="flex items-center gap-1">
+                    {p.kind === 'email' ? <a href={`mailto:${p.value}`} className="truncate">{p.value}</a> : <a href={`tel:${p.value}`} className="truncate">{p.value}</a>}
+                    {p.kind === 'phone' && (type === 'contact' || type === 'account' || type === 'lead') ? <CallButton type={type} id={r.id} pointId={p.id} number={p.value} /> : null}
                   </li>
                 ))}
               </ul>

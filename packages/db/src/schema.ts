@@ -252,6 +252,8 @@ export const GLOBAL_TABLES = [
   // reference after the tenant is gone.
   'platform_operators',
   'operator_actions',
+  // Telephony events no tenant could be found for (P10a): kept for the operator, never processed.
+  'telephony_unrouted_events',
   'schema_migrations',
 ] as const;
 

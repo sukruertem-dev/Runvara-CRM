@@ -58,8 +58,13 @@ export class RecordsService {
     return this.db.withTenant(dbCtx(t), async (tx) => {
       await this.readRecord(tx, t, type, id);
       const r = await tx.execute<EventRow>(sql`
-        SELECT e.id, e.kind, e.actor_id, u.display_name AS actor_name, e.diff, e.data, e.occurred_at
+        SELECT e.id, e.kind, e.actor_id, u.display_name AS actor_name, e.diff,
+          -- A call entry is written once; events arriving later (a late hold, a late ring) change the call, not the
+          -- entry, so its figures are read from the call itself.
+          CASE WHEN c.id IS NULL THEN e.data ELSE e.data || jsonb_build_object('cause', c.cause, 'durationSec', c.duration_sec, 'talkSec', c.talk_sec,
+            'heldSec', c.held_sec, 'at', c.ended_at) END AS data, e.occurred_at
         FROM activity_events e LEFT JOIN users u ON u.id = e.actor_id
+          LEFT JOIN calls c ON e.kind = 'call_log' AND c.id::text = e.data->>'callId'
         WHERE e.record_type = ${type} AND e.record_id = ${id}
           ${cursor ? sql`AND (e.occurred_at, e.id) < (${cursor.at}::timestamptz, ${cursor.id}::uuid)` : sql``}
         ORDER BY e.occurred_at DESC, e.id DESC LIMIT ${limit + 1}`);
