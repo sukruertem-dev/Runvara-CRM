@@ -22,12 +22,12 @@ Asterisk ARI ise olayları istemcinin açtığı bir WebSocket'ten yollar. Ayrı
 3. **Yeniden bağlanma:** kopan bağlantı 1 sn'den 30 sn'ye üstel beklemeyle yeniden açılır. Kopukluk sırasında kaçan çağrılar CDR içe aktarımıyla tamamlanır (DS-05).
 4. **Kimlik:** ARI parolası tenant anahtarıyla şifreli saklanır. Bağlantıda `Authorization` başlığıyla gönderilir, URL'ye yazılmaz.
 5. **Olay dönüştürücü:** `AriEventNormalizer` (`packages/telephony`) saf ve durumludur.
-   - Bir çağrı `linkedid` ile tanınır.
+   - Bir çağrı ilk kanalının kimliğiyle tanınır. ARI kanal modelinde `linkedid` olmadığından diğer bacaklar `Dial` olaylarıyla çağrıya bağlanır. İzleme, temsilci bacağını `CHANNEL(linkedid)` değişkeniyle bulur.
    - Başlangıcını görmediği çağrının numaraları bizim kayıtlarımızdan çözülür. Örnek: tıkla-ara, santral originate'i aldıktan sonra kaydedilir.
 6. **Yetenekler:** ARI'de temsilci durumu ve CDR çekme yoktur.
    - Temsilci durum senkronu desteklenmez. Kuyruk duraklatma santralin dialplan'ında yapılır.
    - Mutabakat bu sağlayıcıda CDR çekmez; CDR Data Servisi içe aktarımıyla gelir.
-   - Kayıt ve canlı izleme desteklenir: köprü kaydı, snoop ve köprü.
+   - Kayıt ve canlı izleme desteklenir. Dialplan köprüsü ARI ile kaydedilemediğinden kayıt, temsilci bacağındaki bir snoop kanalının kaydıdır. İzleme snoop ve köprüyle yapılır.
 
 ## Sonuçlar
 - (+) Yeni imaj ya da servis yok; iş mantığı tek yerde.

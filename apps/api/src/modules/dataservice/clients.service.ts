@@ -4,6 +4,7 @@ import { sql, type Db, type DbHandle } from '@flexa/db';
 import { randomToken, sha256 } from '@flexa/security';
 import { randomBytes } from 'node:crypto';
 import { audit } from '../../common/audit';
+import { textArray } from '../../common/text-array';
 import { authorize } from '../../common/authorize';
 import { isUniqueViolation, ProblemError } from '../../common/problem';
 import { dbCtx, segmentsForSalesMode, type TenantRequestContext } from '../../common/request-context';
@@ -23,7 +24,6 @@ type Row = {
 };
 const ALPHABET = 'abcdefghijklmnopqrstuvwxyz0123456789';
 const iso = (v: string | null): string | null => (v ? new Date(v).toISOString() : null);
-const textArray = (v: readonly string[]) => sql`${`{${v.join(',')}}`}::text[]`;
 
 @Injectable()
 export class DsClientsService {

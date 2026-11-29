@@ -174,6 +174,7 @@
 - `POST /dataservice/v1/cdr-imports`: NDJSON ya da CSV CDR, en çok 5 MB. İş kuyruğa alınır, 202 ile iş kimliği döner. Durum `GET /dataservice/v1/imports/{id}` ile sorulur.
   - Kayıtlar mutabakatla aynı şekilde işlenir: eksik çağrı oluşturulur, bitişi eksik olan tamamlanır, elle kayıt birleştirilir.
   - Her içe aktarma `telephony_reconciliations`'a `trigger = import` olarak yazılır. Aynı dosyayı tekrar göndermek bir şey eklemez.
+  - Çalışan iş kirasını 200 kayıtta bir yeniler. Süreci ölen iş 10 dakika sonra dakikalık işte yeniden alınır; üç denemeden sonra `failed` olur.
 
 ## 20. Arama listesi dışa aktarımı (DS-06)
 - `dialer_lists` (B137): ad, segment, etiketler, RFM segmentleri, isteğe bağlı ekip. Yönetim `/v1/dialer/lists`'tedir (`dialer.list.manage`, A34 satırı). Admin her listeyi, Yönetici kendi ekibinin listesini yönetir. Kampanya ve hız ayarı P11'de gelir.
@@ -195,18 +196,18 @@
   - Arama başlatma: `POST /ari/channels`. Önce temsilcinin dahilisi çalar, ardından giden bağlamla müşteri aranır. `channelId` bizim çağrı kimliğimizdir.
   - Kapatma: `DELETE /ari/channels/{id}`.
   - PCI duraklatma: `recordings/live/{ad}/pause`.
-  - Canlı izleme: snoop kanalı ve köprü; dinleme, fısıldama ya da katılma.
+  - Canlı izleme: snoop kanalı ve köprü; dinleme, fısıldama ya da katılma. Temsilci kanalı `CHANNEL(linkedid)` değişkeniyle bulunur.
   - Kayıt sesi: `recordings/stored/{ad}/file`.
 - Temsilci durum senkronu ve CDR çekme ARI'de yoktur (`CAPABILITY_UNSUPPORTED`). Asterisk CDR'ı Data Servisi `cdr-imports` ile gönderilir. Mutabakat bu sağlayıcıda CDR çekmeyi atlar.
 - Olay dönüştürücü (saf, durumlu): `subscribeAll` ARI olaylarını normalize şemaya çevirir.
-  - Çağrı kimliği: `linkedid`, yoksa ilk kanalın kimliği.
-  - Gelen çağrının hat kanalı `ringing` olayını üretir.
+  - Çağrı kimliği ilk kanalın kimliğidir. ARI kanal modelinde `linkedid` olmadığından diğer bacaklar çağrıya kendilerini bağlayan `Dial` olaylarıyla katılır.
+  - `Ring` durumunda açılan hat kanalı gelen çağrıdır ve `ringing` olayını üretir. `Dial` ile açılan bacaklar `Down` durumunda başlar.
   - `Dial` olayında `ANSWER` durumu `answered` olur; dahili, temsilci kanalının adından okunur.
   - `ChannelHold` ve `ChannelUnhold` sırasıyla `held` ve `resumed` olur.
   - Hat kanalının ya da ilk kanalın kapanması `ended` olur; neden kodu eşlenir.
   - `RecordingFinished` olayı `recording.ready` olur.
   - Olay kimliği deterministik özettir; tekrar gelen olay etkisizdir.
-- Kayıt: politika `record` açıksa ağ geçidi müşteri ve temsilci köprüye girince köprüyü `flexa-<çağrı>` adıyla kaydeder.
+- Kayıt: dialplan'ın kurduğu köprü bir Stasis köprüsü değildir ve ARI onu kaydetmez (409). Politika `record` açıksa ağ geçidi, görüşme cevaplanınca temsilci bacağına iki yönü de duyan bir snoop kanalı açar. Uygulamaya giren bu kanal `flexa-<çağrı>` adıyla kaydedilir.
 - Ağ geçidi (ADR-0027): API sürecinde `AriGatewayService` çalışır.
   - Her etkin ARI sağlayıcısı için Redis kirası (30 sn, 10 sn'de bir yenilenir) alınır. Kirayı alan süreç ARI WebSocket'ine bağlanır; böylece birden çok API kopyasında bağlantı tektir.
   - Kopan bağlantı yeniden kurulur (1 sn'den 30 sn'ye üstel bekleme). Kira kaybedilirse bağlantı kapatılır.

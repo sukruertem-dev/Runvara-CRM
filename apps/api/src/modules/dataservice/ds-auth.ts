@@ -6,6 +6,7 @@ import { ipAllowed } from '@flexa/telephony';
 import type { FastifyRequest } from 'fastify';
 import type { TLSSocket } from 'node:tls';
 import { ProblemError } from '../../common/problem';
+import { textArray } from '../../common/text-array';
 import { DB, ENV, REDIS, type ApiEnv, type Redis } from '../../infra/tokens';
 
 // P10c (docs/p10-plan.md §17, DS-03/DS-08, ADR-0016): a PBX or IVR calls the Data Service with its client key
@@ -130,7 +131,7 @@ export class DsAccessLog {
       await tx.execute(sql`
         INSERT INTO data_service_access_log (tenant_id, client_id, endpoint, phone_hash, outcome, status, latency_ms, cached, fields_returned, fields_denied)
         VALUES (${client.tenantId}, ${client.id}, ${e.endpoint}, ${e.phone ? sha256(e.phone) : null}, ${e.outcome}, ${e.status}, ${Math.max(0, Math.round(e.latencyMs))},
-          ${e.cached ?? false}, ${`{${(e.fieldsReturned ?? []).join(',')}}`}::text[], ${`{${(e.fieldsDenied ?? []).join(',')}}`}::text[])`);
+          ${e.cached ?? false}, ${textArray(e.fieldsReturned ?? [])}, ${textArray(e.fieldsDenied ?? [])})`);
       // SCN-20: a request for fields outside the policy is an event too (security monitoring, webhooks).
       if (e.outcome === 'field_denied') {
         await tx.execute(sql`INSERT INTO outbox_events (tenant_id, type, resource_type, resource_id, actor, payload, correlation_id)

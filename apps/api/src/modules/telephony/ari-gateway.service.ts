@@ -177,11 +177,16 @@ export class AriGatewayService implements OnApplicationShutdown {
       if (!r.ok) this.log.warn(`monitor join on provider ${conn.providerId}: ${r.code}`);
       return;
     }
-    // Recorded only when the workspace records calls (CC-12).
+    if (a.kind === 'record_channel') {
+      const r = await conn.adapter.recordChannel(a.channelId, a.name);
+      if (!r.ok) this.log.warn(`recording of call ${a.providerCallId}: ${r.code}`);
+      return;
+    }
+    // Recorded only when the workspace records calls (CC-12): a snoop on the agent's leg hears both parties.
     const policy = await this.db.withTenant({ tenantId: conn.tenantId, userId: null }, (tx) => settingValue(tx, 'call_center.recording_policy')) as { record: boolean };
     if (!policy.record) return;
-    const r = await conn.adapter.recordBridge(a.bridgeId, a.name);
-    if (!r.ok) this.log.warn(`recording of call ${a.providerCallId}: ${r.code}`);
+    const r = await conn.adapter.snoopForRecording(a.channelId, a.providerCallId);
+    if (!r.ok) this.log.warn(`recording snoop of call ${a.providerCallId}: ${r.code}`);
   }
 
   async onApplicationShutdown(): Promise<void> {

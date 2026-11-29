@@ -118,11 +118,13 @@ export class ReconcileService {
 
   /** CDR imported through the Data Service (DS-05): reconciled like a pulled CDR, recorded as an `import` run.
    *  Answers the run with how many records were taken and which failed. */
-  async applyCdr(tenantId: string, providerId: string, records: readonly CdrRecord[]): Promise<{ run: ReconRow; failed: { index: number; message: string }[] }> {
+  async applyCdr(tenantId: string, providerId: string, records: readonly CdrRecord[], heartbeat?: () => Promise<void>): Promise<{ run: ReconRow; failed: { index: number; message: string }[] }> {
     const ctx = { tenantId, userId: null, segments: SYSTEM_SEGMENTS };
     const out = { cdr: records.length, created: 0, completed: 0, merged: 0, mismatches: [] as ReconRow['mismatches'] };
     const failed: { index: number; message: string }[] = [];
     for (const [index, record] of records.entries()) {
+      // A long file keeps its run's lease (the caller's lease renewal) every 200 records.
+      if (heartbeat && index > 0 && index % 200 === 0) await heartbeat();
       try {
         await this.one(tenantId, providerId, record, out);
       } catch (e) {

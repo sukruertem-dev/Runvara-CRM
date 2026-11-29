@@ -12,6 +12,8 @@ const GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 
 /** Asterisk's timestamp format (`+0000` offset). */
 const ariTime = (ms: number): string => new Date(ms).toISOString().replace('Z', '+0000');
+/** A channel as ARI shows it: the standard channel model has no linked id (it is a channel variable). */
+const shown = (c: SimChannel): Json => ({ id: c.id, name: c.name, state: c.state, caller: c.caller, connected: c.connected, dialplan: c.dialplan });
 
 function frame(text: string): Buffer {
   const payload = Buffer.from(text);
@@ -36,8 +38,9 @@ export class AriSimCall {
     return ariTime(this.clock);
   }
 
-  channel(name: string, caller: string, exten: string, id: string = `${String(Date.now())}.${String(this.sim.nextSeq())}`): SimChannel {
-    const c: SimChannel = { id, name, state: 'Ring', caller: { number: caller }, connected: { number: '' }, dialplan: { context: 'from-trunk', exten }, linkedid: this.linkedid };
+  /** A leg of the call; `state` as Asterisk creates it: `Ring` for an incoming leg, `Down` for one opened by Dial. */
+  channel(name: string, caller: string, exten: string, id: string = `${String(Date.now())}.${String(this.sim.nextSeq())}`, state: 'Ring' | 'Down' = 'Down'): SimChannel {
+    const c: SimChannel = { id, name, state, caller: { number: caller }, connected: { number: '' }, dialplan: { context: 'from-trunk', exten }, linkedid: this.linkedid };
     this.channels.push(c);
     this.sim.live.set(c.id, c);
     return c;
@@ -52,7 +55,7 @@ export class AriSimCall {
   }
 
   created(c: SimChannel, afterSec = 0): void {
-    this.sim.send({ type: 'ChannelCreated', timestamp: this.at(afterSec), channel: c });
+    this.sim.send({ type: 'ChannelCreated', timestamp: this.at(afterSec), channel: shown(c) });
   }
 
   /** The queue rings an agent's phone (inbound): the agent leg is created and dialled. */
@@ -61,7 +64,7 @@ export class AriSimCall {
     if (!trunk) throw new Error('no trunk leg');
     const agent = this.channel(`PJSIP/${extension}-${randomUUID().slice(0, 8)}`, trunk.caller.number, extension);
     this.created(agent, afterSec);
-    this.sim.send({ type: 'Dial', timestamp: this.at(0), caller: trunk, peer: agent, dialstatus: '' });
+    this.sim.send({ type: 'Dial', timestamp: this.at(0), caller: shown(trunk), peer: shown(agent), dialstatus: '' });
   }
 
   /** The agent's phone answers (or, for an originated call, the customer does): Dial ANSWER, both legs bridged. */
@@ -74,20 +77,21 @@ export class AriSimCall {
     trunk.state = 'Up';
     agent.state = 'Up';
     const [caller, peer] = trunk.id === this.linkedid ? [trunk, agent] : [agent, trunk];
-    this.sim.send({ type: 'Dial', timestamp: ts, caller, peer, dialstatus: 'ANSWER' });
+    this.sim.send({ type: 'Dial', timestamp: ts, caller: shown(caller), peer: shown(peer), dialstatus: 'ANSWER' });
+    // A dialplan bridge (not our app's): ARI refuses to record it.
     this.bridgeId = `bridge-${randomUUID()}`;
-    this.sim.send({ type: 'ChannelEnteredBridge', timestamp: ts, channel: caller, bridge: { id: this.bridgeId, channels: [caller.id] } });
-    this.sim.send({ type: 'ChannelEnteredBridge', timestamp: ts, channel: peer, bridge: { id: this.bridgeId, channels: [caller.id, peer.id] } });
+    this.sim.send({ type: 'ChannelEnteredBridge', timestamp: ts, channel: shown(caller), bridge: { id: this.bridgeId, channels: [caller.id] } });
+    this.sim.send({ type: 'ChannelEnteredBridge', timestamp: ts, channel: shown(peer), bridge: { id: this.bridgeId, channels: [caller.id, peer.id] } });
   }
 
   hold(afterSec = 5): void {
     const t = this.trunk;
-    if (t) this.sim.send({ type: 'ChannelHold', timestamp: this.at(afterSec), channel: t });
+    if (t) this.sim.send({ type: 'ChannelHold', timestamp: this.at(afterSec), channel: shown(t) });
   }
 
   unhold(afterSec = 5): void {
     const t = this.trunk;
-    if (t) this.sim.send({ type: 'ChannelUnhold', timestamp: this.at(afterSec), channel: t });
+    if (t) this.sim.send({ type: 'ChannelUnhold', timestamp: this.at(afterSec), channel: shown(t) });
   }
 
   /** Every leg hangs up (Q.850 cause, 16 = normal clearing). */
@@ -96,7 +100,7 @@ export class AriSimCall {
     for (const c of [...this.channels].reverse()) {
       if (!this.sim.live.has(c.id)) continue;
       this.sim.live.delete(c.id);
-      this.sim.send({ type: 'ChannelDestroyed', timestamp: ts, channel: c, cause, cause_txt: cause === 16 ? 'Normal Clearing' : 'Other' });
+      this.sim.send({ type: 'ChannelDestroyed', timestamp: ts, channel: shown(c), cause, cause_txt: cause === 16 ? 'Normal Clearing' : 'Other' });
     }
   }
 
@@ -115,8 +119,8 @@ export class AriSimulator {
   private seq = 0;
   readonly live = new Map<string, SimChannel>();
   readonly stored = new Map<string, Buffer>();
-  /** Live recordings started on a bridge, with their paused state. */
-  readonly recordings = new Map<string, { bridgeId: string; paused: boolean }>();
+  /** Live recordings (of a Stasis bridge or channel), with their paused state. */
+  readonly recordings = new Map<string, { target: string; paused: boolean }>();
   readonly bridges = new Map<string, string[]>();
   readonly requests: { method: string; path: string; query: Record<string, string> }[] = [];
   readonly calls: AriSimCall[] = [];
@@ -196,7 +200,7 @@ export class AriSimulator {
     const id = `${String(Date.now())}.${String(this.nextSeq())}`;
     const call = new AriSimCall(this, id);
     this.calls.push(call);
-    call.created(call.channel(`${this.trunkPrefix}-${String(this.seq).padStart(8, '0')}`, from, did, id));
+    call.created(call.channel(`${this.trunkPrefix}-${String(this.seq).padStart(8, '0')}`, from, did, id, 'Ring'));
     return call;
   }
 
@@ -223,14 +227,27 @@ export class AriSimulator {
     const p = url.pathname.replace(/^\/ari\//, '').split('/').map(decodeURIComponent);
     const [a, b, c, d] = p;
     if (method === 'GET' && a === 'asterisk' && b === 'info') return this.reply(res, 200, { system: { version: '20.0.0-sim' } });
-    if (a === 'channels' && b === undefined && method === 'GET') return this.reply(res, 200, [...this.live.values()]);
+    if (a === 'channels' && b === undefined && method === 'GET') return this.reply(res, 200, [...this.live.values()].map(shown));
+    if (a === 'channels' && b && c === 'variable' && method === 'GET') {
+      const ch = this.live.get(b);
+      if (!ch) return this.reply(res, 404);
+      if (query.variable !== 'CHANNEL(linkedid)') return this.reply(res, 404);
+      return this.reply(res, 200, { value: ch.linkedid });
+    }
+    if (a === 'channels' && b && c === 'record' && method === 'POST') {
+      // Only a channel in our app can be recorded (the snoop).
+      if (!this.live.get(b)?.name.startsWith('Snoop/')) return this.reply(res, 409);
+      if (!query.name) return this.reply(res, 400);
+      this.recordings.set(query.name, { target: `channel:${b}`, paused: false });
+      return this.reply(res, 201, { name: query.name, state: 'recording' });
+    }
     if (a === 'channels' && b === undefined && method === 'POST') {
       const id = query.channelId ?? `${String(Date.now())}.${String(this.nextSeq())}`;
       if (query.app && query.appArgs?.startsWith('monitor-join,')) {
         // The supervisor's phone answers at once and enters the app.
         const ch: SimChannel = { id, name: `${query.endpoint ?? 'PJSIP/sup'}-${randomUUID().slice(0, 8)}`, state: 'Up', caller: { number: '' }, connected: { number: '' }, dialplan: { context: 'default', exten: 's' }, linkedid: id };
         this.live.set(id, ch);
-        setTimeout(() => { this.send({ type: 'StasisStart', timestamp: ariTime(Date.now()), channel: ch, args: query.appArgs?.split(',') ?? [] }); }, 10);
+        setTimeout(() => { this.send({ type: 'StasisStart', timestamp: ariTime(Date.now()), channel: shown(ch), args: query.appArgs?.split(',') ?? [] }); }, 10);
         return this.reply(res, 200, ch);
       }
       // Originate: the agent's leg rings first, then the outbound context dials the customer (`extension`).
@@ -251,7 +268,10 @@ export class AriSimulator {
     if (a === 'channels' && b && c === 'snoop' && method === 'POST') {
       if (!this.live.has(b)) return this.reply(res, 404);
       const id = `snoop-${randomUUID()}`;
-      this.live.set(id, { id, name: `Snoop/${b}`, state: 'Up', caller: { number: '' }, connected: { number: '' }, dialplan: { context: 'default', exten: 's' }, linkedid: id });
+      const snoop: SimChannel = { id, name: `Snoop/${b}`, state: 'Up', caller: { number: '' }, connected: { number: '' }, dialplan: { context: 'default', exten: 's' }, linkedid: id };
+      this.live.set(id, snoop);
+      // The snoop channel enters the app with its arguments.
+      if (query.app) setTimeout(() => { this.send({ type: 'StasisStart', timestamp: ariTime(Date.now()), channel: shown(snoop), args: query.appArgs?.split(',') ?? [] }); }, 10);
       return this.reply(res, 200, { id, name: `Snoop/${b}` });
     }
     if (a === 'bridges' && b === undefined && method === 'POST') {
@@ -266,8 +286,10 @@ export class AriSimulator {
       return this.reply(res, 204);
     }
     if (a === 'bridges' && b && c === 'record' && method === 'POST') {
+      // Asterisk records only bridges of a Stasis app; a dialplan bridge answers 409.
+      if (!this.bridges.has(b)) return this.reply(res, 409);
       if (!query.name) return this.reply(res, 400);
-      this.recordings.set(query.name, { bridgeId: b, paused: false });
+      this.recordings.set(query.name, { target: `bridge:${b}`, paused: false });
       return this.reply(res, 201, { name: query.name, state: 'recording' });
     }
     if (a === 'recordings' && b === 'live' && c && d === 'pause') {

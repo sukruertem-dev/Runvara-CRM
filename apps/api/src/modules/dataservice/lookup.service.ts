@@ -6,7 +6,7 @@ import { ProblemError } from '../../common/problem';
 import { DB, REDIS, type Redis } from '../../infra/tokens';
 import { phoneCountry } from '../crm/crm.service';
 import { settingValue } from '../telephony/settings';
-import { DsAccessLog, requireScope, type DsClient } from './ds-auth';
+import { DsAccessLog, requireScope, type AccessEntry, type DsClient } from './ds-auth';
 
 // P10c (docs/p10-plan.md §18, DS-01/02/04/07, ADR-0016): who is calling, for the PBX. Records are matched under the
 // client's segments (RLS), never more; the fields are the client's within the workspace policy. Answers are cached
@@ -145,28 +145,32 @@ export class DsLookupService {
   }
 
   /** `find` within the latency budget: past 120 ms the PBX is told to go on without us. */
-  private async timed(client: DsClient, e164: string): Promise<{ found: Found; cached: boolean }> {
+  /** The whole answer within the budget, counted from when the request came in (key resolution, tenant metadata, the
+   *  match): past 120 ms the PBX is told to go on without us. */
+  private async guarded<T>(client: DsClient, endpoint: 'lookup' | 'routing', startedAt: number, phone: string,
+    run: (e164: string, meta: TenantMeta) => Promise<{ result: T; entry: AccessEntry }>): Promise<T> {
+    let e164: string | null = null;
     let timer: NodeJS.Timeout | undefined;
     const timeout = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => { reject(new ProblemError('LOOKUP_TIMEOUT', 'the lookup took too long; use the default route', {}, { 'retry-after': '0' })); }, LOOKUP_TIMEOUT_MS);
+      const left = Math.max(1, LOOKUP_TIMEOUT_MS - (performance.now() - startedAt));
+      timer = setTimeout(() => { reject(new ProblemError('LOOKUP_TIMEOUT', 'the lookup took too long; use the default route', {}, { 'retry-after': '0' })); }, left);
     });
-    try {
-      return await Promise.race([this.find(client, e164), timeout]);
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-
-  private async guarded<T>(client: DsClient, endpoint: 'lookup' | 'routing', startedAt: number, phone: string, run: (e164: string, meta: TenantMeta) => Promise<T>): Promise<T> {
-    const meta = await this.tenantMeta(client.tenantId);
-    let e164: string | null = null;
-    try {
+    const work = (async () => {
+      const meta = await this.tenantMeta(client.tenantId);
       e164 = this.e164(phone, meta.country);
-      return await run(e164, meta);
+      return run(e164, meta);
+    })();
+    try {
+      // Logged only when answered in time: an answer that comes after the 504 is not one the PBX got.
+      const { result, entry } = await Promise.race([work, timeout]);
+      this.accessLog.later(client, { ...entry, latencyMs: performance.now() - startedAt });
+      return result;
     } catch (e) {
       const status = e instanceof ProblemError ? e.status : 500;
       this.accessLog.later(client, { endpoint, phone: e164, outcome: status === 504 ? 'timeout' : status < 500 ? 'rejected' : 'error', status, latencyMs: performance.now() - startedAt });
       throw e;
+    } finally {
+      clearTimeout(timer);
     }
   }
 
@@ -174,14 +178,16 @@ export class DsLookupService {
   async lookup(client: DsClient, startedAt: number, phone: string, requested: string | undefined) {
     requireScope(client, 'lookup');
     return this.guarded(client, 'lookup', startedAt, phone, async (e164, meta) => {
-      const { found, cached } = await this.timed(client, e164);
+      const { found, cached } = await this.find(client, e164);
       const { give, denied } = splitFields(requested, effectiveFields(client, meta.allowed));
       const match = found.record ? pick(found.record, give) : null;
-      this.accessLog.later(client, {
-        endpoint: 'lookup', phone: e164, outcome: denied.length ? 'field_denied' : found.known ? 'hit' : 'miss', status: 200, latencyMs: performance.now() - startedAt,
-        cached, fieldsReturned: match ? give : [], fieldsDenied: denied,
-      });
-      return { phone: e164, known: found.known, ambiguous: found.ambiguous, match, deniedFields: denied };
+      return {
+        result: { phone: e164, known: found.known, ambiguous: found.ambiguous, match, deniedFields: denied },
+        entry: {
+          endpoint: 'lookup', phone: e164, outcome: denied.length ? 'field_denied' : found.known ? 'hit' : 'miss', status: 200, latencyMs: 0,
+          cached, fieldsReturned: match ? give : [], fieldsDenied: denied,
+        },
+      };
     });
   }
 
@@ -189,10 +195,12 @@ export class DsLookupService {
   async routing(client: DsClient, startedAt: number, phone: string) {
     requireScope(client, 'routing');
     return this.guarded(client, 'routing', startedAt, phone, async (e164, meta) => {
-      const { found, cached } = await this.timed(client, e164);
+      const { found, cached } = await this.find(client, e164);
       const give = effectiveFields(client, meta.allowed).filter((f) => f === 'ownerExtension' || f === 'segment' || f === 'priority' || f === 'preferredQueue');
-      this.accessLog.later(client, { endpoint: 'routing', phone: e164, outcome: found.known ? 'hit' : 'miss', status: 200, latencyMs: performance.now() - startedAt, cached, fieldsReturned: found.known ? give : [] });
-      return { phone: e164, known: found.known, ...(found.record ? pick(found.record, give) : {}) };
+      return {
+        result: { phone: e164, known: found.known, ...(found.record ? pick(found.record, give) : {}) },
+        entry: { endpoint: 'routing', phone: e164, outcome: found.known ? 'hit' : 'miss', status: 200, latencyMs: 0, cached, fieldsReturned: found.known ? give : [] },
+      };
     });
   }
 }

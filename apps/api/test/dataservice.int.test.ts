@@ -107,17 +107,17 @@ describe('lookup and routing (DS-01/02/04/07, SCN-20)', () => {
     expect(r.match).toEqual({ displayName: 'Deniz Kara', segment: 'b2b', priority: 'high', ownerExtension: '101', openCaseCount: 1 });
 
     // SCN-20: a field outside the workspace policy does not come back, and the request is logged (and an event).
-    const denied = parse(DsLookupResponse, ok(await get(c.key, `${DS}/lookup?phone=${encodeURIComponent(phone)}&fields=displayName,accountName,email`)));
+    const denied = parse(DsLookupResponse, ok(await get(c.key, `${DS}/lookup?phone=${encodeURIComponent(phone)}&fields=${encodeURIComponent('displayName,accountName,e"mail')}`)));
     expect(denied.match).toEqual({ displayName: 'Deniz Kara' });
-    expect(denied.deniedFields).toEqual(['accountName', 'email']);
+    expect(denied.deniedFields).toEqual(['accountName', 'e"mail']);
     const log = await logRows(w);
     // Written after the answers (in any order): the first lookup built the cache, the second used it.
     expect(log).toHaveLength(2);
     expect(log).toEqual(expect.arrayContaining([
-      expect.objectContaining({ clientId: c.id, endpoint: 'lookup', outcome: 'field_denied', status: 200, cached: true, fieldsReturned: ['displayName'], fieldsDenied: ['accountName', 'email'] }),
+      expect.objectContaining({ clientId: c.id, endpoint: 'lookup', outcome: 'field_denied', status: 200, cached: true, fieldsReturned: ['displayName'], fieldsDenied: ['accountName', 'e"mail'] }),
       expect.objectContaining({ outcome: 'hit', cached: false, fieldsReturned: ['displayName', 'segment', 'priority', 'ownerExtension', 'openCaseCount'] }),
     ]));
-    expect((await sql(`SELECT payload FROM outbox_events WHERE tenant_id = $1 AND type = 'dataservice.lookup.field_denied'`, [w.tenantId]))[0]?.payload).toEqual({ fields: ['accountName', 'email'] });
+    expect((await sql(`SELECT payload FROM outbox_events WHERE tenant_id = $1 AND type = 'dataservice.lookup.field_denied'`, [w.tenantId]))[0]?.payload).toEqual({ fields: ['accountName', 'e"mail'] });
 
     // A client cannot take a field the policy does not allow; widening the policy lets it.
     expect(code(await w.c.post('/v1/dataservice-clients', { name: uniq('x'), scopes: ['lookup'], segments: ['b2b'], fields: ['displayName', 'accountName'] }))).toBe('VALIDATION_FAILED');
@@ -166,6 +166,19 @@ describe('lookup and routing (DS-01/02/04/07, SCN-20)', () => {
       expect(slow.headers['retry-after']).toBe('0');
     } finally {
       lookup.compute = real;
+    }
+    // Loading the workspace's metadata counts too: a slow load is still answered within the budget.
+    const svc = h.app.get(DsLookupService);
+    svc.forgetTenant(a.tenantId);
+    const meta = svc.tenantMeta.bind(svc);
+    svc.tenantMeta = async (id: string) => { await new Promise((r) => setTimeout(r, 300)); return meta(id); };
+    try {
+      const t0 = performance.now();
+      const slowMeta = await get(b2c.key, `${DS}/lookup?phone=${encodeURIComponent(phone)}`);
+      expect(slowMeta.status).toBe(504);
+      expect(performance.now() - t0).toBeLessThan(290);
+    } finally {
+      svc.tenantMeta = meta;
     }
     expect((await logRows(a)).find((r) => r.outcome === 'timeout')).toMatchObject({ status: 504, clientId: b2c.id });
   });
@@ -277,7 +290,15 @@ describe('ingestion (DS-05)', () => {
     expect(await status(again.id)).toMatchObject({ status: 'done', applied: 1, skipped: 0 });
     expect((await sql(`SELECT count(*)::int AS n FROM calls WHERE tenant_id = $1 AND provider_call_id = $2`, [w.tenantId, `CDR-${other}`]))[0]?.n).toBe(1);
     expect((await sql(`SELECT trigger FROM telephony_reconciliations WHERE tenant_id = $1 ORDER BY ran_at`, [w.tenantId])).map((r) => r.trigger)).toEqual(['import', 'import']);
-    expect(code(await new Client(h.app).req('POST', `${DS}/cdr-imports`, 'x', { ...as(c.key), 'content-type': 'text/plain' }))).not.toBe(undefined);
+    // A file with a content type that is not a CDR format is refused.
+    expect(code(await new Client(h.app).req('POST', `${DS}/cdr-imports`, 'x', { ...as(c.key), 'content-type': 'text/plain' }))).toBe('VALIDATION_FAILED');
+    // A run whose process died (still `running`, its lease not renewed) is taken again by the sweep and finishes.
+    const stuck = await imp(csv, 'text/csv');
+    await status(stuck.id);
+    await sql(`UPDATE data_service_imports SET status = 'running', finished_at = NULL, started_at = now() - interval '11 minutes' WHERE id = $1`, [stuck.id]);
+    await ingest.sweep();
+    expect(await status(stuck.id)).toMatchObject({ status: 'done', applied: 1 });
+    expect((await sql(`SELECT attempts FROM data_service_imports WHERE id = $1`, [stuck.id]))[0]?.attempts).toBe(2);
     // Another client of the tenant does not see this client's import.
     const other2 = await client(w, { scopes: ['ingest'], segments: ['b2b'], providerId: w.providerId });
     expect(code(await get(other2.key, `${DS}/imports/${first.id}`))).toBe('NOT_FOUND');
@@ -325,6 +346,11 @@ describe('dialer lists and export (DS-06, AC-G7-5)', () => {
     // Change (If-Match) and delete.
     const changed = ok(await w.c.req('PATCH', `/v1/dialer/lists/${String(list.id)}`, { tags: ['vip', 'other'] }, { 'if-match': String(list.version) }));
     expect(changed.tags).toEqual(['vip', 'other']);
+    // A tag holding a comma or quotes stays one tag (no array literal is built from values).
+    const odd = ok(await w.c.post('/v1/dialer/lists', { name: 'Virgüllü', segment: 'b2c', tags: ['north,west', 'say "hi"'] }), 201);
+    expect(odd.tags).toEqual(['north,west', 'say "hi"']);
+    expect(ok(await w.c.get(`/v1/dialer/lists/${String(odd.id)}/preview`)).callable).toBe(0);
+    expect((await w.c.req('DELETE', `/v1/dialer/lists/${String(odd.id)}`)).status).toBe(204);
     expect(code(await w.c.req('PATCH', `/v1/dialer/lists/${String(list.id)}`, { name: 'x' }, { 'if-match': String(list.version) }))).toBe('PRECONDITION_FAILED');
     expect(ok(await w.c.get(`/v1/dialer/lists/${String(list.id)}/preview`)).callable).toBe(1);
     expect((await w.c.req('DELETE', `/v1/dialer/lists/${String(list.id)}`)).status).toBe(204);

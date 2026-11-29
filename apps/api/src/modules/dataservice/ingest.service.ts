@@ -17,10 +17,13 @@ import { DsLookupService } from './lookup.service';
 // become reconciliation events, so posting a file twice adds nothing.
 
 export const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
+/** A run that has not renewed its lease for this long is taken again; after three tries the import fails. */
+export const STALE_RUN_SEC = 600;
+const MAX_ATTEMPTS = 3;
 const MAX_ERRORS = 50;
 type ImportRow = {
   id: string; client_id: string; provider_id: string; tenant_id: string; format: 'ndjson' | 'csv'; body: string; status: 'queued' | 'running' | 'done' | 'failed'; total: number; applied: number;
-  skipped: number; errors: { line: number; message: string }[]; created_at: string; finished_at: string | null;
+  skipped: number; errors: { line: number; message: string }[]; created_at: string; finished_at: string | null; attempts: number;
 };
 const Batch = z.object({ events: z.array(z.record(z.string(), z.unknown())).min(1).max(100) });
 
@@ -140,9 +143,19 @@ export class DsIngestService {
   /** Parses the file and reconciles its records; the run is kept with the import. */
   async process(tenantId: string, id: string): Promise<void> {
     const ctx = { tenantId, userId: null };
+    // Claimed when queued, or when its last run stopped renewing its lease (the process died): replaying is safe, the
+    // records become reconciliation events stored once.
     const row = await this.db.withTenant(ctx, async (tx) => (await tx.execute<ImportRow>(sql`
-      UPDATE data_service_imports SET status = 'running' WHERE id = ${id} AND status = 'queued' RETURNING *`)).rows[0]);
+      UPDATE data_service_imports SET status = 'running', started_at = now(), attempts = attempts + 1
+      WHERE id = ${id} AND (status = 'queued' OR (status = 'running' AND started_at < now() - make_interval(secs => ${STALE_RUN_SEC})))
+      RETURNING *`)).rows[0]);
     if (!row) return;
+    if (row.attempts > MAX_ATTEMPTS) {
+      await this.db.withTenant(ctx, (tx) => tx.execute(sql`UPDATE data_service_imports SET status = 'failed',
+        errors = ${JSON.stringify([{ line: 0, message: `stopped after ${String(MAX_ATTEMPTS)} tries` }])}::jsonb, finished_at = now() WHERE id = ${id}`));
+      return;
+    }
+    const heartbeat = () => this.db.withTenant(ctx, async (tx) => { await tx.execute(sql`UPDATE data_service_imports SET started_at = now() WHERE id = ${id} AND status = 'running'`); });
     try {
       const { country } = await this.lookup.tenantMeta(tenantId);
       const number = (v: string): string => parsePhoneNumberFromString(v, country)?.number ?? (v.startsWith('+') ? v : `+${v.replace(/\D/g, '')}`);
@@ -173,7 +186,7 @@ export class DsIngestService {
         if (rec?.success) records.push({ line: l.line, record: rec.data });
         else errors.push({ line: l.line, message: c.success ? (rec?.error.issues[0]?.message ?? 'invalid') : `${c.error.issues[0]?.path.join('.') ?? ''}: ${c.error.issues[0]?.message ?? 'invalid'}` });
       }
-      const { failed } = await this.reconcile.applyCdr(tenantId, row.provider_id, records.map((r) => r.record));
+      const { failed } = await this.reconcile.applyCdr(tenantId, row.provider_id, records.map((r) => r.record), heartbeat);
       for (const f of failed) errors.push({ line: records[f.index]?.line ?? 0, message: f.message });
       await this.db.withTenant(ctx, (tx) => tx.execute(sql`UPDATE data_service_imports SET status = 'done', total = ${lines.length + (row.format === 'ndjson' ? errors.filter((e) => e.message === 'not JSON').length : 0)},
         applied = ${records.length - failed.length}, skipped = ${errors.length}, errors = ${JSON.stringify(errors.slice(0, MAX_ERRORS))}::jsonb, finished_at = now() WHERE id = ${id}`));

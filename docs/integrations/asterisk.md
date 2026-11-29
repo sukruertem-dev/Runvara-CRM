@@ -10,7 +10,7 @@ Bu kılavuz Flexa'yı bir Asterisk santraline bağlayacak santral yöneticileri 
 - Olaylar tekrar ya da sırasız gelse de çağrı tek ve doğru kalır. Bağlantı koparsa Flexa yeniden bağlanır. Kopukluk sırasında kaçan çağrılar CDR içe aktarımıyla tamamlanır (aşağıda).
 
 ## Gereksinimler
-- Asterisk 18 veya üstü. Kanal nesnesinde `linkedid` alanı bulunmalı ve `subscribeAll` desteklenmeli.
+- `subscribeAll` destekleyen bir Asterisk (16 veya üstü).
 - Flexa API sunucusundan santralin ARI HTTP adresine erişim; varsayılan port 8088. Mümkünse TLS kullanın (`https://`, `wss://`).
 
 ## 1. ARI kullanıcısı
@@ -56,7 +56,8 @@ Ayarlar → Telefoni → **Yeni santral** → tür **Asterisk (ARI)**:
 **Bağlantıyı test et** düğmesi `GET /ari/asterisk/info` ile kimlik bilgilerini dener. Ardından DID'leri, kuyrukları ve dahilileri tanımlayın.
 
 ## Ses kaydı ve canlı izleme
-- Çalışma alanında ses kaydı açıksa, müşteri ile temsilci köprüye girince Flexa köprüyü `flexa-<çağrı>` adıyla kaydeder. Kayıt bitince dosya alınır, şifrelenir ve saklanır.
+- Çalışma alanında ses kaydı açıksa, görüşme cevaplanınca Flexa temsilcinin kanalına iki yönü de duyan bir snoop kanalı açar ve onu `flexa-<çağrı>` adıyla kaydeder. Dialplan'ın kurduğu köprü ARI ile kaydedilemez. Kayıt bitince dosya alınır, şifrelenir ve saklanır.
+- Santralde ayrıca `MixMonitor` ile kayıt yapıyorsanız aynı görüşme iki kez kaydedilir. Birini kapatın.
 - PCI duraklatma bu kaydı `recordings/live/flexa-<çağrı>/pause` ile durdurur ve sürdürür.
 - Canlı izlemede temsilci kanalına bir snoop kanalı açılır, yöneticinin telefonu çaldırılır ve ikisi bir köprüde buluşturulur:
   - **Dinleme:** yönetici her iki tarafı duyar.

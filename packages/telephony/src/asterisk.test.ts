@@ -44,8 +44,8 @@ describe('Asterisk ARI', () => {
     const d = deriveCall(events);
     expect(d.status).toBe('ended');
     expect(d.cause).toBe('completed');
-    // Recording: the bridge is recorded once both legs are in it; the finished file names its call.
-    expect(l.outputs.flatMap((o) => o.actions)).toEqual([{ kind: 'record', bridgeId: call.bridgeId, name: `flexa-${call.linkedid}`, providerCallId: call.linkedid }]);
+    // Recording: a snoop on the agent's leg once answered (the dialplan bridge cannot be recorded through ARI).
+    expect(l.outputs.flatMap((o) => o.actions)).toEqual([{ kind: 'record_snoop', channelId: call.agent?.id, providerCallId: call.linkedid }]);
     expect(l.outputs.flatMap((o) => o.recordings)).toMatchObject([{ providerCallId: call.linkedid, recordingRef: `flexa-${call.linkedid}`, durationSec: 42 }]);
     expect(n.followed).toBe(0);
     l.close();
@@ -54,7 +54,7 @@ describe('Asterisk ARI', () => {
   it('a replayed event stream gives the same event ids; an unanswered inbound call is canceled', async () => {
     const run = async () => {
       const n = new AriEventNormalizer(DEFAULT_ARI_OPTIONS, () => Promise.resolve(null));
-      const ch = { id: '1700.1', name: 'PJSIP/trunk-00000001', caller: { number: '905321112233' }, dialplan: { exten: '902121234567' }, linkedid: '1700.1' };
+      const ch = { id: '1700.1', name: 'PJSIP/trunk-00000001', state: 'Ring', caller: { number: '905321112233' }, dialplan: { exten: '902121234567' } };
       const a = await n.push({ type: 'ChannelCreated', timestamp: '2026-11-29T10:00:00.000+0000', channel: ch });
       const b = await n.push({ type: 'ChannelDestroyed', timestamp: '2026-11-29T10:00:09.000+0000', channel: ch, cause: 16 });
       return [...a.calls, ...b.calls];
@@ -90,13 +90,21 @@ describe('Asterisk ARI', () => {
     expect(await ari.health()).toEqual({ ok: true });
     const call = sim.inbound('+905321112233', '+902121234567');
     call.answer('1001');
-    expect(await ari.recordBridge(call.bridgeId ?? '', `flexa-${call.linkedid}`)).toEqual({ ok: true });
+    // A dialplan bridge is not ours: Asterisk answers 409. The call is recorded through a snoop channel in our app.
+    expect(await ari.recordBridge(call.bridgeId ?? '', `flexa-${call.linkedid}`)).toMatchObject({ ok: false, code: 'PROVIDER_ERROR', message: 'HTTP 409' });
+    expect(await ari.snoopForRecording(call.agent?.id ?? '', call.linkedid)).toEqual({ ok: true });
+    const recSnoop = sim.requests.find((q) => q.path.endsWith('/snoop') && q.query.appArgs?.startsWith('record,'));
+    expect(recSnoop?.query).toMatchObject({ spy: 'both', app: 'flexa', appArgs: `record,${call.linkedid}` });
+    const snoopId = [...sim.live.values()].find((c) => c.name === `Snoop/${call.agent?.id ?? ''}`)?.id ?? '';
+    expect(await ari.recordChannel(snoopId, `flexa-${call.linkedid}`)).toEqual({ ok: true });
+    expect(await ari.recordChannel(call.agent?.id ?? '', 'x')).toMatchObject({ ok: false, message: 'HTTP 409' });
     expect(await ari.setRecording(call.linkedid, 'pause')).toEqual({ ok: true });
     expect(sim.recordings.get(`flexa-${call.linkedid}`)?.paused).toBe(true);
     expect(await ari.setRecording(call.linkedid, 'resume')).toEqual({ ok: true });
     expect(sim.recordings.get(`flexa-${call.linkedid}`)?.paused).toBe(false);
+    // Monitoring finds the agent leg of an inbound call through CHANNEL(linkedid) (no linkedid in the channel model).
     expect(await ari.monitor(call.linkedid, 'whisper', '2001')).toEqual({ ok: true });
-    const snoop = sim.requests.find((q) => q.path.endsWith('/snoop'));
+    const snoop = sim.requests.find((q) => q.path.endsWith('/snoop') && q.query.appArgs === 'monitor');
     expect(snoop?.path).toBe(`/ari/channels/${call.agent?.id ?? ''}/snoop`);
     expect(snoop?.query).toMatchObject({ spy: 'both', whisper: 'out' });
     expect(await ari.joinMonitor('snoop-1', 'sup-1')).toEqual({ ok: true });

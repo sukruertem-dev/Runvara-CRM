@@ -84,6 +84,9 @@ CREATE TABLE data_service_imports (
   applied     integer NOT NULL DEFAULT 0,
   skipped     integer NOT NULL DEFAULT 0,
   errors      jsonb NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(errors) = 'array'),
+  -- A run's lease: renewed while it works; a run whose process died is taken again after 10 minutes (3 tries).
+  started_at  timestamptz,
+  attempts    integer NOT NULL DEFAULT 0 CHECK (attempts >= 0),
   created_at  timestamptz NOT NULL DEFAULT now(),
   finished_at timestamptz,
   UNIQUE (tenant_id, id),
@@ -93,7 +96,9 @@ CREATE TABLE data_service_imports (
 
 CREATE FUNCTION app.ds_imports_due(p_limit integer) RETURNS TABLE (tenant_id uuid, id uuid)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
-  SELECT i.tenant_id, i.id FROM data_service_imports i WHERE i.status = 'queued' ORDER BY i.created_at LIMIT p_limit
+  SELECT i.tenant_id, i.id FROM data_service_imports i
+  WHERE i.status = 'queued' OR (i.status = 'running' AND i.started_at < now() - interval '10 minutes')
+  ORDER BY i.created_at LIMIT p_limit
 $$;
 REVOKE ALL ON FUNCTION app.ds_imports_due(integer) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION app.ds_imports_due(integer) TO flexa_app;

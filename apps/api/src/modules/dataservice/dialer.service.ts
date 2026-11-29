@@ -3,6 +3,7 @@ import { permissionScope } from '@flexa/authz';
 import type { DialerListCreate, DialerListPatch, DsField, z } from '@flexa/contracts';
 import { sql, type Db, type DbHandle, type SQL } from '@flexa/db';
 import { audit } from '../../common/audit';
+import { textArray } from '../../common/text-array';
 import { authorize } from '../../common/authorize';
 import { isUniqueViolation, ProblemError } from '../../common/problem';
 import { uuidArray } from '../../common/record-access';
@@ -24,7 +25,6 @@ type ListRow = {
 };
 type Candidate = { id: string; name: string; phone: string | null; dnc: boolean; consent: boolean; owner: string; rfm: string | null; max_priority: number | null; open_count: number; ext: string | null; queue: string | null };
 const iso = (v: string): string => new Date(v).toISOString();
-const textArray = (v: readonly string[]) => sql`${`{${v.join(',')}}`}::text[]`;
 const EXPORT_LIMIT = 50_000;
 
 @Injectable()

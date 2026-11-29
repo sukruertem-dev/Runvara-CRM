@@ -61,9 +61,12 @@ function endCause(cause: number, answered: boolean, direction: 'in' | 'out'): En
   return 'failed';
 }
 
-/** What the gateway does on the PBX because of an event (recording, monitoring). */
+/** What the gateway does on the PBX because of an event (recording, monitoring). A call bridged by `Dial()` or a queue
+ *  is not a Stasis bridge and cannot be recorded through ARI (409): the call is recorded through a snoop channel on
+ *  the agent's leg, which enters our app (`record_snoop`), and that channel is recorded once it does (`record_channel`). */
 export type AriAction =
-  | { kind: 'record'; bridgeId: string; name: string; providerCallId: string }
+  | { kind: 'record_snoop'; channelId: string; providerCallId: string }
+  | { kind: 'record_channel'; channelId: string; name: string; providerCallId: string }
   | { kind: 'monitor_join'; snoopChannelId: string; supervisorChannelId: string };
 export interface AriOutput extends ParsedWebhook { actions: AriAction[] }
 /** A call we did not see start (originated by us, or begun before the gateway connected): its numbers from our records. */
@@ -71,8 +74,9 @@ export type AriCallResolver = (providerCallId: string) => Promise<{ direction: '
 
 interface CallState { direction: 'in' | 'out'; from: string; to: string; agent: string | null; answered: boolean; ended: boolean; recording: boolean }
 
-/** ARI events (subscribeAll) → normalized events. Keeps the calls it follows in memory; a call is its `linkedid`
- *  (the first channel's id). Repeats produce the same event ids, so a replayed stream changes nothing. */
+/** ARI events (subscribeAll) → normalized events. Keeps the calls it follows in memory; a call is the id of its first
+ *  channel. The ARI channel model has no `linkedid`, so the other legs join their call through the `Dial` events that
+ *  connect them (a `linkedid`, when a PBX passes one, is used too). Repeats produce the same event ids. */
 export class AriEventNormalizer {
   private readonly calls = new Map<string, CallState>();
   private readonly channels = new Map<string, string>();
@@ -106,8 +110,8 @@ export class AriEventNormalizer {
   private async state(callId: string, first: AriChannel | null): Promise<CallState | null> {
     const s = this.calls.get(callId);
     if (s) return s;
-    // The trunk leg that starts a call is an inbound call: caller → DID.
-    if (first && first.id === callId && this.isTrunk(first) && first.caller?.number && first.dialplan?.exten) {
+    // A trunk leg that comes in ringing (state `Ring`; legs opened by `Dial` start `Down`) is an inbound call: caller → DID.
+    if (first && first.id === callId && this.isTrunk(first) && first.state === 'Ring' && first.caller?.number && first.dialplan?.exten) {
       const created: CallState = { direction: 'in', from: this.toE164(first.caller.number), to: this.toE164(first.dialplan.exten), agent: null, answered: false, ended: false, recording: false };
       this.calls.set(callId, created);
       return created;
@@ -150,6 +154,10 @@ export class AriEventNormalizer {
           return out;
         }
         if (e.type === 'StasisStart' && e.args[0] === 'monitor') return out;
+        if (e.type === 'StasisStart' && e.args[0] === 'record' && e.args[1]) {
+          out.actions.push({ kind: 'record_channel', channelId: e.channel.id, name: ariRecordingName(e.args[1]), providerCallId: e.args[1] });
+          return out;
+        }
         const callId = this.callOf(e.channel);
         if (callId !== e.channel.id) return out;
         if (this.calls.has(callId) || this.pending.has(callId)) return out;
@@ -160,7 +168,11 @@ export class AriEventNormalizer {
       }
       case 'Dial': {
         const callId = this.callOf(e.caller ?? e.peer);
-        this.channels.set(e.peer.id, callId);
+        // The dialled leg belongs to the caller's call (it may have looked like a call of its own when it was created).
+        if (e.peer.id !== callId) {
+          this.channels.set(e.peer.id, callId);
+          this.pending.delete(e.peer.id);
+        }
         const ringing = e.dialstatus === '' || e.dialstatus === 'RINGING';
         if (!ringing && e.dialstatus !== 'ANSWER') return out;
         const s = await this.state(callId, null);
@@ -176,9 +188,14 @@ export class AriEventNormalizer {
           }
           return out;
         }
-        s.agent = this.extensionOf(e.peer) ?? (e.caller ? this.extensionOf(e.caller) : null) ?? s.agent;
+        const agentLeg = this.extensionOf(e.peer) ? e.peer : e.caller && this.extensionOf(e.caller) ? e.caller : null;
+        s.agent = (agentLeg ? this.extensionOf(agentLeg) : null) ?? s.agent;
         s.answered = true;
         out.calls.push(this.event(callId, s, 'call.answered', e.timestamp, receivedAt, { channel: e.peer.id, raw: rawFields }));
+        if (agentLeg && !s.recording) {
+          s.recording = true;
+          out.actions.push({ kind: 'record_snoop', channelId: agentLeg.id, providerCallId: callId });
+        }
         return out;
       }
       case 'ChannelHold':
@@ -190,15 +207,9 @@ export class AriEventNormalizer {
         out.calls.push(this.event(callId, s, e.type === 'ChannelHold' ? 'call.held' : 'call.resumed', e.timestamp, receivedAt, { channel: e.channel.id, raw: rawFields }));
         return out;
       }
-      case 'ChannelEnteredBridge': {
-        const callId = this.callOf(e.channel);
-        const s = await this.state(callId, null);
-        // Recorded once, when the customer and the agent are both in the bridge.
-        if (!s || s.recording || e.bridge.channels.length < 2) return out;
-        s.recording = true;
-        out.actions.push({ kind: 'record', bridgeId: e.bridge.id, name: ariRecordingName(callId), providerCallId: callId });
+      case 'ChannelEnteredBridge':
+        // Bridges made by the dialplan are not ours to record (see AriAction); nothing to derive from them.
         return out;
-      }
       case 'ChannelDestroyed': {
         const callId = this.callOf(e.channel);
         const s = await this.state(callId, null);
@@ -303,21 +314,47 @@ export class AsteriskAriProvider implements TelephonyProvider {
     return this.command(`recordings/live/${encodeURIComponent(ariRecordingName(providerCallId))}/pause`, action === 'pause' ? 'POST' : 'DELETE');
   }
 
-  /** Records a bridge (both parties) under the call's recording name. */
+  /** Records a bridge our app controls (Asterisk refuses others with 409). */
   recordBridge(bridgeId: string, name: string): Promise<CommandResult> {
     return this.command(`bridges/${encodeURIComponent(bridgeId)}/record`, 'POST', { name, format: 'wav', ifExists: 'overwrite' });
   }
 
-  /** A snoop channel on the agent's leg (listen: hears both; whisper: the agent also hears the supervisor; barge: both
-   *  parties do), then the supervisor's phone is rung; when it answers, the gateway bridges it with the snoop. */
-  async monitor(providerCallId: string, mode: MonitorMode, supervisorExtension: string): Promise<CommandResult> {
+  /** A snoop channel on the agent's leg hearing both directions; it enters our app with `record,<call>`. */
+  snoopForRecording(channelId: string, providerCallId: string): Promise<CommandResult> {
+    return this.command(`channels/${encodeURIComponent(channelId)}/snoop`, 'POST', { spy: 'both', whisper: 'none', app: this.options.appName, appArgs: `record,${providerCallId}` });
+  }
+
+  /** Records a channel in our app (the recording snoop) under the call's recording name. */
+  recordChannel(channelId: string, name: string): Promise<CommandResult> {
+    return this.command(`channels/${encodeURIComponent(channelId)}/record`, 'POST', { name, format: 'wav', ifExists: 'overwrite' });
+  }
+
+  /** The agent leg of a call: its own id for a call we originated, else the agent channel whose `CHANNEL(linkedid)`
+   *  is the call (the ARI channel model carries no linked id). */
+  private async agentLeg(providerCallId: string): Promise<{ ok: true; channel: z.infer<typeof ChannelJson> } | Extract<CommandResult, { ok: false }>> {
     const list = await this.call('channels', 'GET');
     if (!(list instanceof Response)) return list;
     if (!list.ok) return { ok: false, code: 'PROVIDER_ERROR', message: `HTTP ${String(list.status)}` };
     const channels = z.array(ChannelJson).safeParse(await list.json().catch(() => null));
     if (!channels.success) return { ok: false, code: 'PROVIDER_ERROR', message: 'malformed channel list' };
-    const agent = channels.data.find((c) => (c.linkedid === providerCallId || c.id === providerCallId) && c.name.startsWith(`${this.options.agentTech}/`) && !c.name.startsWith(this.options.trunkPrefix));
-    if (!agent) return { ok: false, code: 'PROVIDER_ERROR', message: 'the agent leg of the call is not up' };
+    const agents = channels.data.filter((c) => c.name.startsWith(`${this.options.agentTech}/`) && !c.name.startsWith(this.options.trunkPrefix));
+    const own = agents.find((c) => c.id === providerCallId);
+    if (own) return { ok: true, channel: own };
+    for (const c of agents) {
+      const v = await this.call(`channels/${encodeURIComponent(c.id)}/variable`, 'GET', { variable: 'CHANNEL(linkedid)' });
+      if (!(v instanceof Response) || !v.ok) continue;
+      const value = z.object({ value: z.string() }).safeParse(await v.json().catch(() => null));
+      if (value.success && value.data.value === providerCallId) return { ok: true, channel: c };
+    }
+    return { ok: false, code: 'PROVIDER_ERROR', message: 'the agent leg of the call is not up' };
+  }
+
+  /** A snoop channel on the agent's leg (listen: hears both; whisper: the agent also hears the supervisor; barge: both
+   *  parties do), then the supervisor's phone is rung; when it answers, the gateway bridges it with the snoop. */
+  async monitor(providerCallId: string, mode: MonitorMode, supervisorExtension: string): Promise<CommandResult> {
+    const leg = await this.agentLeg(providerCallId);
+    if (!leg.ok) return leg;
+    const agent = leg.channel;
     const whisper = mode === 'listen' ? 'none' : mode === 'whisper' ? 'out' : 'both';
     const snoop = await this.call(`channels/${encodeURIComponent(agent.id)}/snoop`, 'POST', { spy: 'both', whisper, app: this.options.appName, appArgs: 'monitor' });
     if (!(snoop instanceof Response)) return snoop;
