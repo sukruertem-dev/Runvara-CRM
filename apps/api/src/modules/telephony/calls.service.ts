@@ -12,7 +12,7 @@ import { DB } from '../../infra/tokens';
 import { CRM, readCrmRow } from '../crm/crm-objects';
 import { reachability } from '../customers/customers.service';
 import { canReadRecord } from '../records/mentions';
-import { followCall, moveAgent } from './agent-state';
+import { currentState, followCall, moveAgent } from './agent-state';
 import { RecordingsService } from './recordings.service';
 import { settingValue } from './settings';
 import { TelephonyService, type ProviderRow } from './telephony.service';
@@ -145,17 +145,16 @@ export class CallsService {
 
   /** A finished recording of one of the tenant's calls: kept as pending, then fetched and stored encrypted. */
   private async recordingReady(tenantId: string, providerId: string, r: RecordingReady): Promise<void> {
+    // Kept even when its call is not known yet (the callback came first, or the call's events failed): the call is
+    // resolved when the recording is fetched, by the sweep if not now.
     const id = await this.db.withTenant({ tenantId, userId: null, segments: SYSTEM_SEGMENTS }, async (tx) => {
       const [call] = (await tx.execute<{ id: string }>(sql`SELECT id FROM calls WHERE provider_id = ${providerId} AND provider_call_id = ${r.providerCallId}`)).rows;
-      if (!call) return null;
       return (await tx.execute<{ id: string }>(sql`
-        INSERT INTO call_recordings (tenant_id, call_id, provider_id, recording_ref, duration_sec) VALUES (${tenantId}, ${call.id}, ${providerId}, ${r.recordingRef}, ${r.durationSec})
+        INSERT INTO call_recordings (tenant_id, call_id, provider_id, provider_call_id, recording_ref, duration_sec)
+        VALUES (${tenantId}, ${call?.id ?? null}, ${providerId}, ${r.providerCallId}, ${r.recordingRef}, ${r.durationSec})
         ON CONFLICT (tenant_id, provider_id, recording_ref) DO NOTHING RETURNING id`)).rows[0]?.id ?? null;
     });
-    if (id === null) {
-      this.log.warn(`recording ${r.recordingRef}: no call ${r.providerCallId} of provider ${providerId}`);
-      return;
-    }
+    if (id === null) return;
     await this.recordings.fetchSafely(tenantId, id);
   }
 
@@ -164,6 +163,16 @@ export class CallsService {
     await this.db.withTenant({ tenantId, userId: null, segments: SYSTEM_SEGMENTS }, async (tx) => {
       const [ext] = (await tx.execute<{ user_id: string }>(sql`SELECT user_id FROM agent_extensions WHERE provider_id = ${providerId} AND extension = ${a.agentExtension}`)).rows;
       if (!ext) return;
+      if (a.state === 'on_call') {
+        // Busy on the PBX: the call events already put the agent on that call (and later into wrap-up); a busy report
+        // must not drop the call it is about. Without a known call, the agent's live call (if any) is taken.
+        const cur = await currentState(tx, ext.user_id);
+        if (cur.state === 'on_call' || cur.state === 'wrap_up') return;
+        const [live] = (await tx.execute<{ id: string }>(sql`
+          SELECT id FROM calls WHERE agent_user_id = ${ext.user_id} AND status IN ('answered', 'held') ORDER BY id DESC LIMIT 1`)).rows;
+        await moveAgent(tx, tenantId, ext.user_id, { state: 'on_call', callId: live?.id ?? null, source: 'provider' });
+        return;
+      }
       await moveAgent(tx, tenantId, ext.user_id, { state: a.state, reason: a.state === 'break' ? (a.reason ?? 'PBX') : null, source: 'provider' });
     });
   }

@@ -119,11 +119,12 @@ export class CallCenterService {
   async wrapUp(t: TenantRequestContext, callId: string, body: z.infer<typeof WrapUp>) {
     authorize(t, 'call_center.disposition.set');
     return this.db.withTenant(dbCtx(t), async (tx) => {
+      // Locked before it is read: of two wrap-ups at once, the second sees the first and gets ALREADY_WRAPPED.
+      await tx.execute(sql`SELECT 1 FROM calls WHERE id = ${callId} FOR UPDATE`);
       const c = await this.calls.one(tx, t, callId);
       // The agent's own call; a supervisor with every call in scope may close one left open.
       if (c.agent_user_id !== t.principal.userId && recordScope(t.authz, 'update', 'call_center.call').kind !== 'all') throw new ProblemError('FORBIDDEN');
       if (c.wrapped_at) throw new ProblemError('ALREADY_WRAPPED');
-      await tx.execute(sql`SELECT 1 FROM calls WHERE id = ${callId} FOR UPDATE`);
       const related = c.related_type && c.related_id ? { type: c.related_type, id: c.related_id } : null;
       const prepared = await this.prepareWrapUp(tx, t, callId, related, body);
       await this.applyWrapUp(tx, t, c, body, prepared);

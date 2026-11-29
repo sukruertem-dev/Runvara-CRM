@@ -23,7 +23,7 @@ const LISTEN_TTL_SEC = 300;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_ATTEMPTS = 10;
 type RecordingRow = {
-  id: string; tenant_id: string; call_id: string; provider_id: string; recording_ref: string; duration_sec: number | null; status: 'pending' | 'stored' | 'failed' | 'deleted';
+  id: string; tenant_id: string; call_id: string | null; provider_id: string; provider_call_id: string; recording_ref: string; duration_sec: number | null; status: 'pending' | 'stored' | 'failed' | 'deleted';
   storage_key: string | null; mime: string | null; attempts: number; stored_at: string | null; delete_after: string | null;
 };
 const iso = (v: string | null): string | null => (v ? new Date(v).toISOString() : null);
@@ -64,6 +64,13 @@ export class RecordingsService {
         // Recording is off for the workspace: nothing is kept.
         await tx.execute(sql`UPDATE call_recordings SET status = 'deleted', deleted_at = now(), error = 'recording is turned off' WHERE id = ${id}`);
         return null;
+      }
+      if (!r.call_id) {
+        const [call] = (await tx.execute<{ id: string }>(sql`SELECT id FROM calls WHERE provider_id = ${r.provider_id} AND provider_call_id = ${r.provider_call_id}`)).rows;
+        // Not known yet: counted as a try; the sweep comes back (10 tries, every 5 minutes).
+        if (!call) throw new Error(`call ${r.provider_call_id} is not known yet`);
+        await tx.execute(sql`UPDATE call_recordings SET call_id = ${call.id} WHERE id = ${id}`);
+        r.call_id = call.id;
       }
       const provider = (await tx.execute<ProviderRow>(sql`SELECT * FROM telephony_providers WHERE id = ${r.provider_id}`)).rows[0];
       if (!provider) throw new Error('provider gone');
@@ -136,7 +143,7 @@ export class RecordingsService {
   async listen(t: TenantRequestContext, id: string) {
     return this.db.withTenant(dbCtx(t), async (tx) => {
       const [r] = (await tx.execute<RecordingRow>(sql`SELECT * FROM call_recordings WHERE id = ${id}`)).rows;
-      if (!r || !(await this.listenable(tx, t, r.call_id))) throw new ProblemError('NOT_FOUND');
+      if (!r?.call_id || !(await this.listenable(tx, t, r.call_id))) throw new ProblemError('NOT_FOUND');
       if (r.status !== 'stored') throw new ProblemError('CONFLICT', `the recording is ${r.status}`);
       const exp = Math.floor(Date.now() / 1000) + LISTEN_TTL_SEC;
       const payload = b64url(JSON.stringify({ r: id, u: t.principal.userId, t: t.tenant.id, exp }));

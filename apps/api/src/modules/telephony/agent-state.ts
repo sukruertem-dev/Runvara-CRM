@@ -42,6 +42,7 @@ export async function followCall(tx: Db, tenantId: string, userId: string, callI
     await moveAgent(tx, tenantId, userId, { state: 'on_call', callId, source: 'call' });
   } else if (status === 'ended') {
     const cur = await currentState(tx, userId);
-    if (cur.state === 'on_call' && cur.call_id === callId) await moveAgent(tx, tenantId, userId, { state: 'wrap_up', callId, source: 'call' });
+    // On this call, or on a call the PBX reported without naming it: the end of this call ends it.
+    if (cur.state === 'on_call' && (cur.call_id === callId || cur.call_id === null)) await moveAgent(tx, tenantId, userId, { state: 'wrap_up', callId, source: 'call' });
   }
 }

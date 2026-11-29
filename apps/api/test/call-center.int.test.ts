@@ -333,3 +333,54 @@ describe('chaos: lost connection, manual mode, reconciliation (CC-21, AC-G7-7)',
     }
   });
 });
+
+describe('review fixes (PR #29)', () => {
+  it('a PBX busy report keeps the call; two wrap-ups at once make one; a recording before its call is kept; an open call stays in the CDR window', async () => {
+    const w = await setup();
+    const reconcile = h.app.get(ReconcileService);
+    try {
+      // Busy from the PBX while on the call: the end still leads to wrap-up.
+      ok(await w.agent.c.req('PUT', '/v1/me/agent-state', { state: 'ready' }));
+      const call = w.sim.incoming({ from: '+905321112233', did: w.did, agent: '101' });
+      await call.ring();
+      await call.answer(2);
+      expect(await w.sim.agentStatus('101', 'busy')).toBe(202);
+      const id = await callId(w, call.sid);
+      expect(ok(await w.agent.c.get('/v1/me/agent-state'))).toMatchObject({ state: 'on_call', callId: id });
+      await call.end(20);
+      expect(ok(await w.agent.c.get('/v1/me/agent-state'))).toMatchObject({ state: 'wrap_up', callId: id });
+
+      // Two wrap-ups at once: one outcome, one callback, the other is told.
+      const due = new Date(Date.now() + 3600_000).toISOString();
+      const body = { dispositionCode: 'interested', note: note('Aranacak'), callbackAt: due };
+      const both = await Promise.all([w.agent.c.post(`/v1/calls/${id}/wrap-up`, body), w.agent.c.post(`/v1/calls/${id}/wrap-up`, body)]);
+      expect(both.map((r) => r.status).sort()).toEqual([200, 409]);
+      expect(await sql(`SELECT count(*)::int AS n FROM callbacks WHERE tenant_id = $1`, [w.tenantId])).toEqual([{ n: 1 }]);
+
+      // The recording callback comes before the call's events: kept, then stored once the call is known.
+      const early = w.sim.incoming({ from: '+905321119999', did: w.did, agent: '101' });
+      expect((await early.recorded(Buffer.from('erken kayit'), 10)).status).toBe(202);
+      expect(await sql(`SELECT status, call_id FROM call_recordings WHERE tenant_id = $1 AND provider_call_id = $2`, [w.tenantId, early.sid])).toEqual([{ status: 'pending', call_id: null }]);
+      await early.ring();
+      await early.answer(2);
+      await early.end(10);
+      await h.app.get(RecordingsService).sweep();
+      const [rec] = await sql(`SELECT status, call_id::text AS call FROM call_recordings WHERE tenant_id = $1 AND provider_call_id = $2`, [w.tenantId, early.sid]);
+      expect(rec).toEqual({ status: 'stored', call: await callId(w, early.sid) });
+
+      // A call that started 40 minutes ago and lost its end: still in the window after a recent reconciliation.
+      const old = w.sim.incoming({ from: '+905557771111', did: w.did, agent: '101' }, Date.now() - 40 * 60_000);
+      await old.ring();
+      w.sim.offline = true;
+      await old.answer(5);
+      await old.end(60);
+      w.sim.offline = false;
+      await sql(`UPDATE telephony_providers SET last_reconciled_at = now() - interval '1 minute' WHERE id = $1`, [w.providerId]);
+      const run = await reconcile.reconcile(w.tenantId, w.providerId, 'manual');
+      expect(run.completed_calls).toBeGreaterThanOrEqual(1);
+      expect((await sql(`SELECT status FROM calls WHERE tenant_id = $1 AND provider_call_id = $2`, [w.tenantId, old.sid]))[0]).toEqual({ status: 'ended' });
+    } finally {
+      await w.sim.close();
+    }
+  });
+});

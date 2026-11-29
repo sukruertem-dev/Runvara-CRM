@@ -19,6 +19,7 @@ type Trigger = 'schedule' | 'reconnect' | 'manual';
 const SCHEDULE_MS = 15 * 60_000;
 const OVERLAP_MS = 10 * 60_000;
 const FIRST_WINDOW_MS = 60 * 60_000;
+const OPEN_CALL_LOOKBACK_MS = 24 * 3600_000;
 const MANUAL_MATCH_SEC = 120;
 const MISMATCH_SEC = 5;
 const iso = (v: string | null): string | null => (v ? new Date(v).toISOString() : null);
@@ -75,13 +76,18 @@ export class ReconcileService {
   /** The provider's CDR since the last run (with overlap) against our calls. */
   async reconcile(tenantId: string, providerId: string, trigger: Trigger): Promise<ReconRow> {
     const ctx = { tenantId, userId: null, segments: SYSTEM_SEGMENTS };
-    const { p, adapter } = await this.db.withTenant(ctx, async (tx) => {
+    const { p, adapter, openSince } = await this.db.withTenant(ctx, async (tx) => {
       const row = (await tx.execute<Provider>(sql`SELECT * FROM telephony_providers WHERE id = ${providerId}`)).rows[0];
       if (!row) throw new ProblemError('NOT_FOUND');
-      return { p: row, adapter: await this.telephony.adapter(tx, row) };
+      // Calls still not ended (up to a day back) keep the window open from their start: their CDR is filtered by start
+      // time, so a lost end would otherwise never be found once the window moved past it.
+      const [open] = (await tx.execute<{ since: string | null }>(sql`
+        SELECT min(ringing_at) AS since FROM calls WHERE provider_id = ${providerId} AND status <> 'ended' AND ringing_at > now() - make_interval(secs => ${OPEN_CALL_LOOKBACK_MS / 1000})`)).rows;
+      return { p: row, adapter: await this.telephony.adapter(tx, row), openSince: open?.since ?? null };
     });
     const to = new Date();
-    const from = new Date((p.last_reconciled_at ? new Date(p.last_reconciled_at).getTime() : to.getTime() - FIRST_WINDOW_MS) - OVERLAP_MS);
+    const base = (p.last_reconciled_at ? new Date(p.last_reconciled_at).getTime() : to.getTime() - FIRST_WINDOW_MS) - OVERLAP_MS;
+    const from = new Date(openSince ? Math.min(base, new Date(openSince).getTime() - 1000) : base);
     const out = { cdr: 0, created: 0, completed: 0, merged: 0, mismatches: [] as ReconRow['mismatches'], error: null as string | null };
     const cdr = await adapter.fetchCdr(from, to);
     if (!Array.isArray(cdr)) {

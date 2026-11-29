@@ -83,8 +83,10 @@ CREATE INDEX callbacks_due ON callbacks (due_at) WHERE status = 'pending' AND re
 CREATE TABLE call_recordings (
   id            uuid PRIMARY KEY DEFAULT uuidv7(),
   tenant_id     uuid NOT NULL REFERENCES tenants (id),
-  call_id       uuid NOT NULL,
+  -- Null until the call is known (a recording callback may come before the call's events); resolved on fetch.
+  call_id       uuid,
   provider_id   uuid NOT NULL,
+  provider_call_id text NOT NULL CHECK (length(provider_call_id) BETWEEN 1 AND 200),
   recording_ref text NOT NULL CHECK (length(recording_ref) BETWEEN 1 AND 200),
   duration_sec  integer CHECK (duration_sec >= 0),
   -- pending: to fetch from the PBX; stored: encrypted in object storage; deleted: past retention (the row stays as proof).
@@ -102,6 +104,7 @@ CREATE TABLE call_recordings (
   UNIQUE (tenant_id, id),
   UNIQUE (tenant_id, provider_id, recording_ref),
   CHECK ((status = 'stored') = (storage_key IS NOT NULL AND stored_at IS NOT NULL)),
+  CHECK (status <> 'stored' OR call_id IS NOT NULL),
   FOREIGN KEY (tenant_id, call_id) REFERENCES calls (tenant_id, id),
   FOREIGN KEY (tenant_id, provider_id) REFERENCES telephony_providers (tenant_id, id)
 );
