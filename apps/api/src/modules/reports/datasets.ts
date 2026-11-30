@@ -18,13 +18,22 @@ import { taskReadPredicate } from '../tasks/tasks.service';
 
 export type ColumnType = z.output<typeof ReportColumnType>;
 
-/** What the SQL of a measure depends on: the tenant's currency and time zone, and its B2B activity rule. */
+/** What the SQL of a measure depends on: the tenant's currency and time zone, its B2B activity rule and its call
+ *  thresholds (call_center.service_level, B146). */
 export interface Calc {
   currency: string;
   tz: string;
   /** An open opportunity untouched for this many days is stale (sales_b2b.activity_rules). */
   staleDays: number;
+  /** An inbound call answered within this many seconds meets the service level. */
+  serviceLevelSec: number;
+  /** First contact resolution: no new inbound call from the same number within this many hours. */
+  fcrHours: number;
+  /** Call-to-sale attribution window (days). */
+  attributionDays: number;
 }
+/** Values for reading a measure's part names only (the SQL is never run). */
+export const CALC_PROBE: Calc = { currency: 'XXX', tz: 'UTC', staleDays: 0, serviceLevelSec: 0, fcrHours: 0, attributionDays: 0 };
 /** Per-query context: who asks, plus the calculation settings. */
 export interface Cx extends Calc {
   t: TenantRequestContext;
@@ -94,9 +103,12 @@ export interface Dataset {
 // ---------------------------------------------------------------- shared pieces
 const n = (cond?: SQL): SQL => (cond ? sql`count(*) FILTER (WHERE ${cond})` : sql`count(*)`);
 const hours = (from: SQL, to: SQL): SQL => sql`extract(epoch FROM (${to} - ${from})) / 3600`;
-const countM = (key: string, cond?: SQL, summary = true): Measure => ({ key, type: 'number', parts: () => ({ v: n(cond) }), value: { part: 'v' }, summary });
-const rateM = (key: string, num: SQL, den: SQL, summary: boolean): Measure => ({
-  key, type: 'percent', parts: () => ({ n: n(num), d: n(den) }), value: { num: 'n', den: 'd', scale: 100 }, summary,
+/** A condition, or one that depends on the calculation settings. */
+type Cond = SQL | ((cx: Calc) => SQL);
+const at = (c: Cond, cx: Calc): SQL => (typeof c === 'function' ? c(cx) : c);
+const countM = (key: string, cond?: Cond, summary = true): Measure => ({ key, type: 'number', parts: (cx) => ({ v: n(cond === undefined ? undefined : at(cond, cx)) }), value: { part: 'v' }, summary });
+const rateM = (key: string, num: Cond, den: Cond, summary: boolean): Measure => ({
+  key, type: 'percent', parts: (cx) => ({ n: n(at(num, cx)), d: n(at(den, cx)) }), value: { num: 'n', den: 'd', scale: 100 }, summary,
 });
 const userLabel = (k: SQL): SQL => sql`(SELECT u.display_name FROM users u WHERE u.id = ${k}::uuid)`;
 const statusLabel = (k: SQL): SQL => sql`(SELECT COALESCE(st.label_i18n ->> 'tr', st.label_i18n ->> 'en', st.key) FROM statuses st WHERE st.key = ${k} ORDER BY st.created_at LIMIT 1)`;
@@ -370,21 +382,19 @@ const RETURNS: Dataset = {
 const INBOUND = sql`c.direction = 'in'`;
 const ANSWERED = sql`c.answered_at IS NOT NULL`;
 const ENDED = sql`c.status = 'ended'`;
-const ABANDONED = sql`${INBOUND} AND ${ENDED} AND c.answered_at IS NULL`;
-/** Service level threshold (seconds to answer, B146). */
-export const SERVICE_LEVEL_SECONDS = 20;
-/** First contact resolution: no new inbound call from the same number within this many hours. */
-export const FCR_HOURS = 72;
-/** Call-to-sale attribution window (days). */
-export const ATTRIBUTION_DAYS = 7;
-const FCR_OK = sql`${INBOUND} AND ${ANSWERED} AND NOT EXISTS (SELECT 1 FROM calls c2 WHERE c2.direction = 'in' AND c2.from_e164 = c.from_e164 AND c2.id <> c.id
-  AND COALESCE(c2.ringing_at, c2.created_at) > COALESCE(c.ringing_at, c.created_at) AND COALESCE(c2.ringing_at, c2.created_at) < COALESCE(c.ringing_at, c.created_at) + make_interval(hours => ${FCR_HOURS}))`;
-const CONVERTED = sql`${ANSWERED} AND c.related_id IS NOT NULL AND (
+/** Abandoned: an inbound call that ended unanswered (the wallboard counts the same way, CC-14). */
+export const ABANDONED = sql`${INBOUND} AND ${ENDED} AND c.answered_at IS NULL`;
+/** Within the service level: answered within the tenant's threshold (call_center.service_level, B146). */
+export const IN_SERVICE_LEVEL = (cx: Pick<Calc, 'serviceLevelSec'>): SQL =>
+  sql`${INBOUND} AND ${ANSWERED} AND c.ringing_at IS NOT NULL AND c.answered_at - c.ringing_at <= make_interval(secs => ${cx.serviceLevelSec})`;
+const FCR_OK = (cx: Calc): SQL => sql`${INBOUND} AND ${ANSWERED} AND NOT EXISTS (SELECT 1 FROM calls c2 WHERE c2.direction = 'in' AND c2.from_e164 = c.from_e164 AND c2.id <> c.id
+  AND COALESCE(c2.ringing_at, c2.created_at) > COALESCE(c.ringing_at, c.created_at) AND COALESCE(c2.ringing_at, c2.created_at) < COALESCE(c.ringing_at, c.created_at) + make_interval(hours => ${cx.fcrHours}))`;
+const CONVERTED = (cx: Calc): SQL => sql`${ANSWERED} AND c.related_id IS NOT NULL AND (
   EXISTS (SELECT 1 FROM orders so WHERE so.segment = 'b2c' AND so.customer_id = c.related_id AND so.status <> 'cancelled'
-    AND so.created_at >= COALESCE(c.answered_at, c.created_at) AND so.created_at < COALESCE(c.answered_at, c.created_at) + make_interval(days => ${ATTRIBUTION_DAYS}))
+    AND so.created_at >= COALESCE(c.answered_at, c.created_at) AND so.created_at < COALESCE(c.answered_at, c.created_at) + make_interval(days => ${cx.attributionDays}))
   OR EXISTS (SELECT 1 FROM opportunities op JOIN statuses os ON os.id = op.status_id WHERE (op.account_id = c.related_id OR op.primary_contact_id = c.related_id)
     AND op.deleted_at IS NULL AND os.category = 'closed' AND EXISTS (SELECT 1 FROM pipeline_stages ps WHERE ps.pipeline_id = op.pipeline_id AND ps.status_id = op.status_id AND ps.probability > 0)
-    AND op.closed_at >= COALESCE(c.answered_at, c.created_at) AND op.closed_at < COALESCE(c.answered_at, c.created_at) + make_interval(days => ${ATTRIBUTION_DAYS})))`;
+    AND op.closed_at >= COALESCE(c.answered_at, c.created_at) AND op.closed_at < COALESCE(c.answered_at, c.created_at) + make_interval(days => ${cx.attributionDays})))`;
 const STARTED = sql`COALESCE(c.ringing_at, c.created_at)`;
 
 /** Calls the caller sees (alias `c`): own as agent, the team's, or all; never a customer of a segment they lack. */
@@ -454,7 +464,7 @@ const CALLS: Dataset = {
         c: n(sql`${INBOUND} AND ${ANSWERED} AND c.ringing_at IS NOT NULL`),
       }),
     },
-    rateM('serviceLevel', sql`${INBOUND} AND ${ANSWERED} AND c.ringing_at IS NOT NULL AND c.answered_at - c.ringing_at <= make_interval(secs => ${SERVICE_LEVEL_SECONDS})`, sql`${INBOUND} AND ${ENDED}`, true),
+    rateM('serviceLevel', IN_SERVICE_LEVEL, sql`${INBOUND} AND ${ENDED}`, true),
     rateM('fcrRate', FCR_OK, sql`${INBOUND} AND ${ANSWERED}`, false),
     rateM('contactRate', sql`c.direction = 'out' AND ${ANSWERED}`, sql`c.direction = 'out' AND ${ENDED}`, true),
     { key: 'talkHours', type: 'hours', summary: true, parts: () => ({ v: sql`COALESCE(sum(c.talk_sec), 0)` }), value: { part: 'v', scale: 1 / 3600 } },

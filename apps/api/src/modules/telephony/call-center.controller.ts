@@ -49,6 +49,11 @@ export class CallCenterController {
     return this.svc.board(t);
   }
 
+  @Get('v1/wallboard/queues')
+  queues(@CurrentTenant() t: TenantRequestContext) {
+    return this.svc.queues(t);
+  }
+
   @Post('v1/calls/:id/monitor')
   monitor(@CurrentTenant() t: TenantRequestContext, @Param('id', Id) id: string, @Body(new ZodPipe(MonitorStart)) body: z.infer<typeof MonitorStart>) {
     return this.svc.monitor(t, id, body);

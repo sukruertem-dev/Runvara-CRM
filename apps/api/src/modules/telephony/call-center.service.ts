@@ -1,6 +1,6 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { can, permissionScope, recordScope, type RecordScope } from '@flexa/authz';
-import type { AgentStateSet, CallbackCreate, CallbackListQuery, ManualCall, MonitorStart, WrapUp, z } from '@flexa/contracts';
+import type { AgentStateSet, CallbackCreate, CallbackListQuery, ManualCall, MonitorStart, WallboardQueues, WrapUp, z } from '@flexa/contracts';
 import { sql, type Db, type DbHandle, type SQL } from '@flexa/db';
 import { audit } from '../../common/audit';
 import { authorize } from '../../common/authorize';
@@ -12,6 +12,9 @@ import { renderRichText, type RenderedRichText } from '../../common/rich-text';
 import { DB } from '../../infra/tokens';
 import { CRM, readCrmRow } from '../crm/crm-objects';
 import { canReadRecord, syncMentions } from '../records/mentions';
+import { callThresholds } from '../reports/calc';
+import { ABANDONED, IN_SERVICE_LEVEL } from '../reports/datasets';
+import { todayIn } from '../reports/engine';
 import { TasksService } from '../tasks/tasks.service';
 import { currentState, moveAgent, type AgentState } from './agent-state';
 import { CallsService, customerNumber, SYSTEM_SEGMENTS, type CallRow, type RecordType } from './calls.service';
@@ -258,6 +261,64 @@ export class CallCenterService {
           };
         }),
         monitorModes: MODES.filter((m) => can(t.authz, `call_center.monitor.${m}`).allow),
+      };
+    });
+  }
+
+  /** CC-14 (docs/p11-plan.md §20): the queues the caller may watch — all of them, or those of their teams. Today's
+   *  figures use the report definitions (abandoned, service level, ASA), so the wallboard and the call report agree;
+   *  calls the reconciliation job completed from the PBX records count like any other. */
+  async queues(t: TenantRequestContext): Promise<z.output<typeof WallboardQueues>> {
+    const scope = this.boardScope(t);
+    if (scope.kind === 'none') authorize(t, 'call_center.wallboard.view', 'read');
+    const tz = t.tenant.timezone;
+    const day = todayIn(tz);
+    return this.db.withTenant(dbCtx(t), async (tx) => {
+      const th = await callThresholds(tx);
+      const teams = [...new Set([...t.access.teamIds, ...t.access.managedTeamIds])];
+      const visible = scope.kind === 'all' ? sql`TRUE` : sql`q.team_id = ANY(${uuidArray(teams)})`;
+      const segment = sql`(c.customer_segment IS NULL OR c.customer_segment::text = ANY(${`{${t.segments.join(',')}}`}::text[]))`;
+      const rows = (await tx.execute<{
+        id: string; name: string; team_id: string | null; team_name: string | null; waiting: number; longest: number | null; offered: number; answered: number;
+        abandoned: number; ended: number; in_sl: number; asa: number | null; ready: number; on_call: number; wrap_up: number; on_break: number;
+      }>(sql`
+        SELECT q.id, q.name, q.team_id, tm.name AS team_name,
+          live.waiting, live.longest, d.offered, d.answered, d.abandoned, d.ended, d.in_sl, d.asa,
+          a.ready, a.on_call, a.wrap_up, a.on_break
+        FROM telephony_queues q
+        LEFT JOIN teams tm ON tm.id = q.team_id
+        CROSS JOIN LATERAL (
+          SELECT count(*)::int AS waiting, max(extract(epoch FROM (now() - COALESCE(c.ringing_at, c.created_at))))::int AS longest
+          FROM calls c WHERE c.queue_id = q.id AND c.status = 'ringing' AND c.direction = 'in' AND c.answered_at IS NULL
+            AND c.created_at > now() - interval '12 hours' AND ${segment}) live
+        CROSS JOIN LATERAL (
+          SELECT count(*)::int AS offered,
+            count(*) FILTER (WHERE c.answered_at IS NOT NULL)::int AS answered,
+            count(*) FILTER (WHERE ${ABANDONED})::int AS abandoned,
+            count(*) FILTER (WHERE c.status = 'ended')::int AS ended,
+            count(*) FILTER (WHERE ${IN_SERVICE_LEVEL(th)})::int AS in_sl,
+            avg(GREATEST(extract(epoch FROM (c.answered_at - c.ringing_at)), 0)) FILTER (WHERE c.answered_at IS NOT NULL AND c.ringing_at IS NOT NULL)::float8 AS asa
+          FROM calls c WHERE c.queue_id = q.id AND c.direction = 'in' AND ${segment}
+            AND COALESCE(c.ringing_at, c.created_at) >= (${day}::date)::timestamp AT TIME ZONE ${tz}
+            AND COALESCE(c.ringing_at, c.created_at) < ((${day}::date + 1)::timestamp) AT TIME ZONE ${tz}) d
+        CROSS JOIN LATERAL (
+          SELECT count(*) FILTER (WHERE s.state = 'ready')::int AS ready, count(*) FILTER (WHERE s.state = 'on_call')::int AS on_call,
+            count(*) FILTER (WHERE s.state = 'wrap_up')::int AS wrap_up, count(*) FILTER (WHERE s.state = 'break')::int AS on_break
+          FROM team_members m JOIN memberships ms ON ms.user_id = m.user_id AND ms.status = 'active' JOIN agent_states s ON s.user_id = m.user_id
+          WHERE m.team_id = q.team_id) a
+        WHERE ${visible}
+        ORDER BY q.name, q.id`)).rows;
+      const pct = (n: number, d: number): number | null => (d === 0 ? null : Math.round((n * 10000) / d) / 100);
+      return {
+        day,
+        thresholdSeconds: th.serviceLevelSec,
+        generatedAt: new Date().toISOString(),
+        data: rows.map((r) => ({
+          id: r.id, name: r.name, team: r.team_id ? { id: r.team_id, displayName: r.team_name ?? '' } : null,
+          waiting: r.waiting, longestWaitSec: r.longest, offered: r.offered, answered: r.answered, abandoned: r.abandoned,
+          abandonRate: pct(r.abandoned, r.ended), serviceLevel: pct(r.in_sl, r.ended), asaSec: r.asa === null ? null : Math.round(r.asa * 10) / 10,
+          agents: { ready: r.ready, onCall: r.on_call, wrapUp: r.wrap_up, onBreak: r.on_break },
+        })),
       };
     });
   }

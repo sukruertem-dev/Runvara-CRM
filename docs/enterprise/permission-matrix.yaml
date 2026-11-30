@@ -255,7 +255,9 @@ matrix_a:
   - id: A22
     label: Dashboard özelleştirme
     module: core
-    permissions: [dashboards.customize]
+    # The manager's board (P11c, B152) is the "ekip panosu": it needs a team or tenant scope; with only their own
+    # scope (the personal dashboard) a person has no board (403, no menu entry).
+    permissions: [dashboards.customize, manager.cockpit.view]
     cells: { admin: "●", manager: "◐ ekip panosu", sales_rep: "◐ kişisel", call_agent: "◐ kişisel", analyst: "R" }
     grants:
       admin:      { mode: full, scope: all }

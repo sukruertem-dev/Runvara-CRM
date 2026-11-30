@@ -50,3 +50,5 @@ PostgreSQL materialized view'ları RLS desteklemez; bir MV'yi okuyan herkes sat�
   - Sert silinen satırlar (tenant silme) tenant ile birlikte gider.
   - Geçmiş tarihli kur düzeltmesi, ilgili günün kaynak satırı değişene kadar yansımaz. Bu durum `docs/guides/reports.md`'de yazılıdır.
 - Yeni ölçü eklemek: ölçü toplanabilirse `parts` tanımı yeterlidir; bir sonraki yenileme onu da hesaplar. Tanım değişince `report_refresh_state` sıfırlanır (sürüm alanı).
+- Hesap ayarları (P11c): para birimi, saat dilimi ve çağrı eşikleri (`call_center.service_level`) özet tanımının parmak izine girer; değişince özet yeniden kurulur. Aynı ayarlar sonuç önbelleğinin anahtarındadır.
+- Aynı motor yönetici panelini de besler (P11c, `runSections`): panel ayrı bir okuma yolu açmaz.

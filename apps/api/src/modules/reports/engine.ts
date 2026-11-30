@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { rqlProblem } from '../../common/keyset-list';
 import { ProblemError } from '../../common/problem';
 import { uuidArray } from '../../common/record-access';
-import { DATASETS, JOINS, visibleParts, type Calc, type ColumnType, type Cx, type Dataset, type Dimension, type Measure } from './datasets';
+import { CALC_PROBE, DATASETS, JOINS, visibleParts, type Calc, type ColumnType, type Cx, type Dataset, type Dimension, type Measure } from './datasets';
 
 // The report engine (ADR-0028 §1): a query over a data set becomes one SQL statement whose rows and totals come from
 // the same GROUPING SETS, filtered by the caller's read predicate and reports.view scope. Wide-scope queries the daily
@@ -218,10 +218,12 @@ export async function runLive(tx: Db, cx: Cx, p: Plan, scope: Scope): Promise<Se
 
 // ---------------------------------------------------------------- summary (ADR-0028 §2)
 /** Version of the summary rows of a data set: changes when its summarized parts change, and when the tenant's
- *  currency (amounts are converted into it) or time zone (day boundaries) does. Any change rebuilds it. */
-export function summaryDefinition(d: Dataset, calc: Pick<Calc, 'currency' | 'tz'>): string {
-  const parts = d.measures.filter((m) => m.summary).map((m) => `${m.key}:${Object.keys(m.parts({ currency: 'XXX', tz: 'UTC', staleDays: 0 })).join(',')}`);
-  return createHash('sha256').update(`v2|${calc.currency}|${calc.tz}|${d.summaryDate ?? ''}|${parts.join(';')}`).digest('hex').slice(0, 16);
+ *  currency (amounts are converted into it), time zone (day boundaries) or call thresholds (the service level is
+ *  summarized) do. Any change rebuilds it. */
+export function summaryDefinition(d: Dataset, calc: Calc): string {
+  const parts = d.measures.filter((m) => m.summary).map((m) => `${m.key}:${Object.keys(m.parts(CALC_PROBE)).join(',')}`);
+  const thresholds = d.key === 'calls' ? `|${calc.serviceLevelSec}|${calc.fcrHours}|${calc.attributionDays}` : '';
+  return createHash('sha256').update(`v3|${calc.currency}|${calc.tz}${thresholds}|${d.summaryDate ?? ''}|${parts.join(';')}`).digest('hex').slice(0, 16);
 }
 
 /** Can the summary answer this? Everyone in scope, no filter, groupings it keeps, additive measures only. */

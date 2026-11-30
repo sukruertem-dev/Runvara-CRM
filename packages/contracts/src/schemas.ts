@@ -95,6 +95,7 @@ export const UI_CAPABILITIES = [
   'task.update',
   'task.delete',
   'task.bulk',
+  'task.reassign',
   'tenant.config.read',
   'tenant.config.manage',
   'tenant.modules.manage',
@@ -138,6 +139,9 @@ export const UI_CAPABILITIES = [
   'reports.schedule.manage',
   'reports.export',
   'mentions.create',
+  // The manager's board (team or tenant scope only, B152) and team activity (A23, read).
+  'manager.cockpit.view',
+  'audit.read',
 ] as const;
 
 export const NavigationResponse = z

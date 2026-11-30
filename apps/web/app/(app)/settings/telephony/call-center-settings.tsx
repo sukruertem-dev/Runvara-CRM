@@ -129,3 +129,44 @@ function PolicyForm({ rec, mon }: { rec: ConfigLayer; mon: ConfigLayer }) {
     </form>
   );
 }
+
+type Thresholds = { thresholdSeconds: number; fcrHours: number; attributionDays: number };
+
+/** Call measure thresholds (call_center.service_level, B146): the wallboard and the call reports read the same values. */
+export function ServiceLevelSection() {
+  const layer = useConfigLayer('call_center.service_level', 'tenant');
+  if (!layer.data) return null;
+  return (
+    <section aria-labelledby="tsl-title">
+      <h2 id="tsl-title" className="m-0 mb-1 text-base font-semibold">{t('cc.sl.title')}</h2>
+      <p className="m-0 mb-2 text-sm text-fg-muted">{t('cc.sl.lead')}</p>
+      <ThresholdForm key={String(layer.data.version)} layer={layer.data} />
+    </section>
+  );
+}
+
+function ThresholdForm({ layer }: { layer: ConfigLayer }) {
+  const write = useWriteConfig();
+  const { toast } = useToast();
+  const [v, setV] = useState<Thresholds>(layer.effective as unknown as Thresholds);
+  const [error, setError] = useState<string | null>(null);
+  const num = (k: keyof Thresholds, label: string, max: number) => (
+    <Field label={label}>
+      <Input type="number" min={1} max={max} value={String(v[k])} onChange={(e) => { setV({ ...v, [k]: Number(e.target.value) }); }} required className="max-w-32" data-testid={`sl-${k}`} />
+    </Field>
+  );
+  return (
+    <form method="post" className="flex flex-col gap-3 rounded-card border border-line bg-surface p-4" onSubmit={(e) => {
+      e.preventDefault();
+      setError(null);
+      write.mutateAsync({ key: 'call_center.service_level', scope: 'tenant', value: v, version: layer.version })
+        .then(() => { toast({ kind: 'success', title: t('cc.sl.saved') }); }, (err: unknown) => { setError(errorText(err)); });
+    }}>
+      {error ? <Alert kind="error">{error}</Alert> : null}
+      {num('thresholdSeconds', t('cc.sl.threshold'), 600)}
+      {num('fcrHours', t('cc.sl.fcr'), 720)}
+      {num('attributionDays', t('cc.sl.attribution'), 90)}
+      <div><Button type="submit" size="sm" loading={write.isPending} data-testid="sl-save">{t('common.save')}</Button></div>
+    </form>
+  );
+}

@@ -10,7 +10,7 @@ import { useDirectorySearch } from '../../../../lib/tasks';
 import { useAddNumber, useCreateProvider, useDnc, useDncWrite, useRemoveExtension, useRemoveNumber, useRotateSecret, useSetExtension, useTelephonyConfig, useTestProvider, type TelephonyConfig } from '../../../../lib/telephony';
 import { PageContainer } from '../../../_components/app-shell';
 import { SettingsGate, SettingsHeader } from '../_parts/settings-nav';
-import { ConnectionSection, PoliciesSection } from './call-center-settings';
+import { ConnectionSection, PoliciesSection, ServiceLevelSection } from './call-center-settings';
 
 // Settings → Telephony (CC-03, A33, docs/p10-plan.md §1–2, §22): providers (webhook CCaaS or Asterisk ARI), DIDs,
 // extensions, do-not-call list.
@@ -38,6 +38,7 @@ function Inner() {
             <Dnc />
             {cfg.data.providers.length ? <ConnectionSection cfg={cfg.data} /> : null}
             <PoliciesSection />
+            <ServiceLevelSection />
           </div>
         )}
       {secret ? <SecretDialog secret={secret} onClose={() => { setSecret(null); }} /> : null}

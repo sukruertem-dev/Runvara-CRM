@@ -375,6 +375,42 @@ export const CONFIG_KEYS: readonly ConfigKeyDef[] = [
     default: { enabled: false, notifyAgent: true },
   },
   {
+    key: 'call_center.service_level',
+    module: 'call_center',
+    schemaVersion: 1,
+    description: 'Call measures (CC-14, CC-19): seconds within which an answered call meets the service level, the hours within which a new call from the same number means the first contact did not resolve it, and the days a sale counts towards the call before it. Wallboard and reports use the same values.',
+    overridableAt: ['tenant'],
+    schema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['thresholdSeconds', 'fcrHours', 'attributionDays'],
+      properties: {
+        thresholdSeconds: { type: 'integer', minimum: 1, maximum: 600 },
+        fcrHours: { type: 'integer', minimum: 1, maximum: 720 },
+        attributionDays: { type: 'integer', minimum: 1, maximum: 90 },
+      },
+    },
+    default: { thresholdSeconds: 20, fcrHours: 72, attributionDays: 7 },
+  },
+  {
+    key: 'sales_tracking.leaderboard',
+    module: 'sales_tracking',
+    schemaVersion: 1,
+    description: 'Leaderboard (TRK-06): off by default. When on, members see a ranking of their team (or of everyone) by the chosen measures, totals only.',
+    overridableAt: ['tenant'],
+    schema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['enabled', 'audience', 'metrics'],
+      properties: {
+        enabled: { type: 'boolean' },
+        audience: { enum: ['team', 'all'] },
+        metrics: { type: 'array', uniqueItems: true, minItems: 1, maxItems: 5, items: { enum: ['wonAmount', 'wonCount', 'revenue', 'callsAnswered', 'tasksClosed'] } },
+      },
+    },
+    default: { enabled: false, audience: 'team', metrics: ['wonAmount', 'revenue', 'callsAnswered', 'tasksClosed'] },
+  },
+  {
     key: 'reporting.export_policy',
     module: 'reporting_advanced',
     schemaVersion: 1,

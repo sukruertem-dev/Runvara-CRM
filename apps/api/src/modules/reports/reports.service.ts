@@ -6,7 +6,7 @@ import { authorize } from '../../common/authorize';
 import { ProblemError } from '../../common/problem';
 import { dbCtx, type TenantRequestContext } from '../../common/request-context';
 import { DB } from '../../infra/tokens';
-import { activityRules } from '../quotes/forecast.service';
+import { loadCalc } from './calc';
 import { DATASETS, datasetAvailable, visibleParts, type Calc, type Cx, type Dataset } from './datasets';
 import { plan, resolvePeriod, runLive, runSummary, summaryDefinition, summaryEligible, type Range, type Scope } from './engine';
 import { READY, readyByKey, runSpecial, SPECIAL_DATASET, type QuerySection, type ReadyReport, type SpecialSection } from './ready';
@@ -42,9 +42,8 @@ const isSpecial = (s: QuerySection | SpecialSection): s is SpecialSection => 'sp
 export class ReportsService {
   constructor(@Inject(DB) private readonly db: DbHandle, private readonly rm: ReportReadModel) {}
 
-  private async calc(tx: Db, t: TenantRequestContext): Promise<Calc> {
-    const rules = t.authz.enabledModules.has('sales_b2b') ? await activityRules(tx, t.tenant.id) : { staleDays: 14 };
-    return { currency: t.tenant.currency, tz: t.tenant.timezone, staleDays: rules.staleDays };
+  private calc(tx: Db, t: TenantRequestContext): Promise<Calc> {
+    return loadCalc(tx, t.tenant.id, { currency: t.tenant.currency, tz: t.tenant.timezone }, t.authz.enabledModules);
   }
 
   // ------------------------------------------------------------------ catalogue
@@ -117,6 +116,12 @@ export class ReportsService {
     }, period);
   }
 
+  /** Several queries computed together as the caller (the manager's board): the same scope, pool and cache as any
+   *  report. Each section keeps its key; the caller leaves out data sets that are not there for them. */
+  runSections(t: TenantRequestContext, sections: readonly { key: string; query: Query; current: boolean }[], period: Period): Promise<Result> {
+    return this.compute(t, { titleKey: 'manager.board', sections: sections.map((s) => ({ ...s, chart: 'table' as const })) }, period);
+  }
+
   runDefinition(t: TenantRequestContext, def: Definition): Promise<Result> {
     return def.kind === 'query' ? this.runQuery(t, def.query) : this.runReady(t, def.key, def.period);
   }
@@ -137,9 +142,11 @@ export class ReportsService {
   private async compute(t: TenantRequestContext, wanted: Wanted, period: Period): Promise<Result> {
     const scope = reportScope(t);
     const range = resolvePeriod(period, t.tenant.timezone);
-    const key = this.rm.key(t, { wanted, range, scope });
+    // The settings the SQL depends on (stale days, call thresholds) are part of the key: a change shows at once.
+    const calc = await this.db.withTenant(dbCtx(t), (tx) => this.calc(tx, t));
+    const key = this.rm.key(t, { wanted, range, scope, calc });
     const { value, cached } = await this.rm.cached(key, () => this.rm.read(t, async (tx) => {
-      const cx: Cx = { ...(await this.calc(tx, t)), t };
+      const cx: Cx = { ...calc, t };
       const sections: Section[] = [];
       for (const s of wanted.sections) {
         if (isSpecial(s)) { sections.push(await runSpecial(tx, cx, s, range, scope)); continue; }

@@ -1,8 +1,8 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { sql, type Db, type DbHandle } from '@flexa/db';
 import { DB } from '../../infra/tokens';
-import { activityRules } from '../quotes/forecast.service';
-import { DATASETS, type Dataset } from './datasets';
+import { loadCalc } from './calc';
+import { DATASETS, type Calc, type Dataset } from './datasets';
 import { refreshDays, summaryDefinition } from './engine';
 
 // The daily summary (ADR-0028 §2–3): every 15 minutes (`reporting.mv.refresh`), the days of each data set whose
@@ -36,20 +36,19 @@ export class ReportSummaryService {
     const ctx = { tenantId, userId: null, segments: ['b2b', 'b2c'] as const };
     const info = await this.db.withTenant(ctx, async (tx) => {
       const tenant = (await tx.execute<{ timezone: string; currency: string }>(sql`SELECT timezone, currency::text AS currency FROM tenants`)).rows[0];
-      const modules = (await tx.execute<{ module_id: string }>(sql`SELECT module_id FROM tenant_modules WHERE enabled`)).rows.map((r) => r.module_id);
-      const rules = modules.includes('sales_b2b') ? await activityRules(tx, tenantId) : { staleDays: 14 };
-      return tenant ? { ...tenant, modules: new Set(['core', ...modules]), staleDays: rules.staleDays } : null;
+      const modules = new Set(['core', ...(await tx.execute<{ module_id: string }>(sql`SELECT module_id FROM tenant_modules WHERE enabled`)).rows.map((r) => r.module_id)]);
+      return tenant ? { modules, calc: await loadCalc(tx, tenantId, { currency: tenant.currency, tz: tenant.timezone }, modules) } : null;
     });
     if (!info) return 0;
     let written = 0;
     for (const d of Object.values(DATASETS)) {
       if (!d.summaryDate || !info.modules.has(MODULE_OF[d.key] ?? '')) continue;
-      written += await this.db.withTenant(ctx, (tx) => this.refreshDataset(tx, tenantId, d, { currency: info.currency, tz: info.timezone, staleDays: info.staleDays }));
+      written += await this.db.withTenant(ctx, (tx) => this.refreshDataset(tx, tenantId, d, info.calc));
     }
     return written;
   }
 
-  private async refreshDataset(tx: Db, tenantId: string, d: Dataset, calc: { currency: string; tz: string; staleDays: number }): Promise<number> {
+  private async refreshDataset(tx: Db, tenantId: string, d: Dataset, calc: Calc): Promise<number> {
     const definition = summaryDefinition(d, calc);
     const state = (await tx.execute<{ definition: string; watermark: string }>(sql`
       SELECT definition, watermark::text AS watermark FROM report_refresh_state WHERE dataset = ${d.key} FOR UPDATE`)).rows[0];

@@ -1,5 +1,40 @@
 # İlerleme
 
+## P11c — G8: yönetici paneli, yeniden atama, devir, ekip aktivitesi, wallboard kuyrukları, liderlik tablosu · 2026-11-30 · ✅ (CI PR'da çalışacak)
+
+> `docs/p11-plan.md` §15–23. P11'in üçüncü adımı; sırada P11d (dialer ve QA).
+
+### Yapılanlar
+- **Yönetici paneli** (`GET /v1/manager/board`, MGR-02):
+  - Kişi başına görevler, B2B pipeline ve kazanılan, B2C sipariş, çağrı ve anlık temsilci durumu, hedef ilerlemesi.
+  - Uyarılar ve karar bekleyen onay sayısı.
+  - Rakamlar rapor motorundan gelir: aynı kapsam, FLS, okuma havuzu ve önbellek.
+  - İzin `manager.cockpit.view` (A22, B152).
+- **Yeniden atama** (MGR-03): önizleme ve toplu taşıma.
+  - Yalnızca okunabilen ve yeniden atanabilen kayıtlar, yalnızca atanabilecek kişilere taşınır.
+  - Her kayda zaman çizelgesi ve olay yazılır; toplu işlem tek satırla denetlenir (B153).
+- **Ayrılan kullanıcı devri** (MGR-03):
+  - Kayıtlar türe göre seçilen kişilere taşınır; paylaşılan görünüm ve raporlar varsayılan alıcıya geçer.
+  - İsteğe bağlı: ekip ve kuyruk üyeliklerinden çıkarma, üyeliği askıya alma (oturumlar biter).
+  - Devir geçmişi `user_handovers` tablosunda tutulur.
+- **Ekip aktivite denetimi** (MGR-08, A23): kişi başına olaylar, kapanan görevler, oturum açmalar ve son etkinlik. Kişinin akışında okunamayan kayıt adsız gösterilir (B155).
+- **Wallboard kuyrukları** (CC-14): bekleyen, en uzun bekleme; bugün gelen, cevaplanan, terk, hizmet seviyesi ve ASA; temsilci durumları.
+  - Çağrı raporuyla aynı tanımlar kullanılır; mutabakatla tamamlanan çağrılar da sayılır.
+  - Eşikler tenant ayarıdır: `call_center.service_level` (B146).
+- **Liderlik tablosu** (TRK-06): `sales_tracking.leaderboard`, varsayılan kapalı. Ekip ya da herkes, beş ölçüden biriyle sıralanır; yalnızca toplamlar döner (B154).
+- **Ekranlar:**
+  - `/manager` (Ekip, Aktivite, Yeniden atama) ve `/manager/handover` sihirbazı;
+  - wallboard kuyruk kartları;
+  - hedefler sayfasında liderlik tablosu ve ayarı;
+  - telefoni ayarlarında eşikler.
+- **Göç:** `0033_manager.sql`: dizinler, `user_handovers`, `app.member_sign_ins`, `app.suspend_member`, `app.handover_views`.
+
+### Testler
+- API entegrasyon:
+  - `manager.int.test.ts` (5 test): panel kapsamı, toplu yeniden atama, devir ve askıya alma, ekip aktivitesi, liderlik tablosu.
+  - `wallboard.int.test.ts`: santral ve mutabakat, çağrı raporuyla aynı sayılar, eşik değişikliği, kapsam.
+- E2E: yeni `manager.spec.ts` (axe dahil).
+
 ## P11b — F7 + G8: rapor motoru · 2026-11-30 · ✅ (CI PR'da çalışacak)
 
 > `docs/p11-plan.md` §7–14, ADR-0028. P11'in ikinci adımı; sırada P11c (yönetici paneli ve wallboard), P11d (dialer ve QA).
