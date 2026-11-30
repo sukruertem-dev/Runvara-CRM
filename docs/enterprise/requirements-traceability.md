@@ -268,7 +268,7 @@ Yetki senaryoları ve `SCN-*` testleri `docs/enterprise/permission-matrix.yaml`'
 | **TRK-03** | Kanal/kaynak atıfı (lead, sipariş, arama kaynağı dahil) | S | G8 (G3) | `T-TRK-03-a` | int | `apps/api/test/integration/reports/source-attribution.int.test.ts` |
 | **TRK-04** | Kayıp ve iade nedenleri analizi | S | G8 | `T-TRK-04-a` | int | `apps/api/test/integration/reports/loss-return-reason-analysis.int.test.ts` |
 | **TRK-05** | Aktivite uyum uyarısı (7+ gündür dokunulmamış fırsat) | S | G4 (G8) | `T-TRK-05-a` | int | `apps/api/test/forecast.int.test.ts` |
-| **TRK-06** | Liderlik tablosu (tenant ayarıyla aç/kapa) | C | G8 sonrası (sonraki sürüm) | `T-TRK-06-a` | int | `apps/api/test/integration/manager/leaderboard-tenant-toggle.int.test.ts` |
+| **TRK-06** | Liderlik tablosu (tenant ayarıyla aç/kapa) | C | G8 (P11c) | `T-TRK-06-a` | int | `apps/api/test/manager.int.test.ts` (leaderboard) |
 
 ### 4.13 10.2.2-G Çağrı merkezi ve santral entegrasyonu
 
@@ -287,7 +287,7 @@ Yetki senaryoları ve `SCN-*` testleri `docs/enterprise/permission-matrix.yaml`'
 | **CC-11** | Geri arama planlama ve hatırlatma; sahibi müsait değilse kuyruğa düşme | S | G7 | `T-CC-11-a`<br>`T-CC-11-b` | int<br>int | `apps/api/test/call-center.int.test.ts`<br>`apps/api/test/call-center.int.test.ts` |
 | **CC-12** | Çağrı kaydı yönetimi: şifreli depolama, saklama, yetkili dinleme, erişim audit'i, ödemede duraklatma (PCI) | M | G7 | `T-CC-12-a`<br>`T-CC-12-b`<br>`T-CC-12-c`<br>`T-CC-12-d` | int<br>int<br>int<br>sec | `apps/api/test/call-center.int.test.ts`<br>`apps/api/test/call-center.int.test.ts`<br>`apps/api/test/call-center.int.test.ts`<br>`apps/api/test/call-center.int.test.ts` |
 | **CC-13** | Canlı izleme (dinleme/fısıldama/devreye girme): tenant politikası ve bildirim/anons koşullu | S | G7 | `T-CC-13-a`<br>`T-CC-13-b` | int<br>e2e | `apps/api/test/call-center.int.test.ts`<br>`apps/web/e2e/call-center.spec.ts` (canlı pano; bildirim int testinde) |
-| **CC-14** | Wallboard: kuyruk uzunluğu, bekleyen, hizmet seviyesi %, terk, temsilci durumları (gerçek zamanlı) | M | G8 (G9) | `T-CC-14-a`<br>`T-CC-14-b`<br>`T-CC-14-c` | int<br>e2e<br>perf | `apps/api/test/integration/wallboard/queue-agent-metrics-scoped.int.test.ts`<br>`apps/web/e2e/call-center/wallboard.spec.ts`<br>`perf/k6/wallboard-sse-load.js` |
+| **CC-14** | Wallboard: kuyruk uzunluğu, bekleyen, hizmet seviyesi %, terk, temsilci durumları (gerçek zamanlı) | M | G8 (G9) | `T-CC-14-a`<br>`T-CC-14-b`<br>`T-CC-14-c` | int<br>e2e<br>perf | `apps/api/test/wallboard.int.test.ts`<br>`apps/web/e2e/manager.spec.ts` (wallboard queue section)<br>`apps/api/test/wallboard.int.test.ts` (same figures as the call report) |
 | **CC-15** | Dialer: önizlemeli ve ilerlemeli kampanya; liste, deneme limiti, yeniden deneme, saat dilimi bazlı arama saatleri, DNC | S | G8 | `T-CC-15-a`<br>`T-CC-15-b` | int<br>int | `apps/worker/test/integration/dialer/campaign-retry-rules.int.test.ts`<br>`apps/api/test/integration/dialer/dnc-consent-hours-enforced.int.test.ts` |
 | **CC-16** | Kestirimli (predictive) dialer | C | G8 sonrası (sonraki sürüm) | `T-CC-16-a` | int | `apps/worker/test/integration/dialer/predictive-pacing.int.test.ts` |
 | **CC-17** | Kalite (QA): değerlendirme formu, örnekleme, puanlama, koçluk notu (mention ile) | S | G8 | `T-CC-17-a`<br>`T-CC-17-b` | int<br>int | `apps/api/test/integration/qa/forms-sampling-scoring.int.test.ts`<br>`apps/api/test/integration/qa/coaching-note-mention.int.test.ts` |
@@ -349,13 +349,13 @@ Yetki senaryoları ve `SCN-*` testleri `docs/enterprise/permission-matrix.yaml`'
 | ID | Gereksinim (kısa) | Öncelik | Faz | Test ID(ler) | Test türü | Planlanan test konumu |
 |---|---|---|---|---|---|---|
 | **MGR-01** | Ekip oluşturma, üye ekleme/çıkarma, ekip hedefi | M | G3 | `T-MGR-01-a` | int | `apps/api/test/integration/teams/crud-members-target.int.test.ts` |
-| **MGR-02** | Canlı ekip panosu: kişi bazlı pipeline/sipariş, aktivite, çağrı durumu, hedef gerçekleşmesi | M | G8 (G9) | `T-MGR-02-a`<br>`T-MGR-02-b` | int<br>e2e | `apps/api/test/integration/manager/live-team-board-scoped.int.test.ts`<br>`apps/web/e2e/manager/cockpit.spec.ts` |
-| **MGR-03** | Kayıt yeniden atama (tekli/toplu), ayrılan kullanıcının kayıtlarını devretme | M | G8 | `T-MGR-03-a`<br>`T-MGR-03-b` | int<br>int | `apps/api/test/integration/manager/reassign-single-bulk.int.test.ts`<br>`apps/api/test/integration/manager/offboarding-handover.int.test.ts` |
+| **MGR-02** | Canlı ekip panosu: kişi bazlı pipeline/sipariş, aktivite, çağrı durumu, hedef gerçekleşmesi | M | G8 (G9) | `T-MGR-02-a`<br>`T-MGR-02-b` | int<br>e2e | `apps/api/test/manager.int.test.ts` (manager board)<br>`apps/web/e2e/manager.spec.ts` |
+| **MGR-03** | Kayıt yeniden atama (tekli/toplu), ayrılan kullanıcının kayıtlarını devretme | M | G8 | `T-MGR-03-a`<br>`T-MGR-03-b` | int<br>int | `apps/api/test/manager.int.test.ts` (reassignment)<br>`apps/api/test/manager.int.test.ts` (hand-over) |
 | **MGR-04** | Onay kutusu (iskonto, iade, kampanya, yetki talebi) | M | G3 (G8) | `T-MGR-04-a`<br>`T-MGR-04-b` | int<br>e2e | `apps/api/test/approvals.int.test.ts`<br>`apps/web/e2e/approvals.spec.ts` |
 | **MGR-05** | Ekip raporları: segment karşılaştırma, kişi performansı, huni, kazanma/kayıp, AOV, iade, çağrı metrikleri | M | G8 | `T-MGR-05-a` | int | `apps/api/test/reports.int.test.ts` (report scope, ready reports) |
 | **MGR-06** | Zamanlanmış rapor e-postası ve kayıtlı rapor görünümleri (alıcının yetkisiyle) | S | G8 | `T-MGR-06-a`<br>`T-MGR-06-b` | int<br>int | `apps/api/test/reports.int.test.ts` (saved and scheduled reports)<br>`apps/api/test/reports.int.test.ts` (saved, shared) |
 | **MGR-07** | Rapor dışa aktarma Admin politikasına bağlı (kapsam, satır limiti, filigran, audit) | M | G8 | `T-MGR-07-a`<br>`T-MGR-07-b` | int<br>sec | `apps/api/test/reports.int.test.ts` (export policy)<br>`apps/api/test/transfer.int.test.ts` (liste dışa aktarma, politika) |
-| **MGR-08** | Ekip aktivite denetimi (yalnızca kendi ekibi) | S | G8 | `T-MGR-08-a` | int | `apps/api/test/integration/manager/team-activity-audit-scoped.int.test.ts` |
+| **MGR-08** | Ekip aktivite denetimi (yalnızca kendi ekibi) | S | G8 | `T-MGR-08-a` | int | `apps/api/test/manager.int.test.ts` (team activity) |
 
 ### 4.18 11.2.2-A AI altyapısı (platform)
 
@@ -549,7 +549,7 @@ Kriter sırası spesifikasyondaki "Kabul kriterleri" listesindeki sıradır. `Ba
 | **AC-G8-1** | Yönetici yalnızca kendi ekibi, kuyruğu ve segmentleri için veri görüyor (toplam ve grafikler dahil) | G8 | MGR-02, MGR-05, CC-14 | `T-MGR-02-a`<br>`T-MGR-05-a`<br>`T-CC-14-a` |
 | **AC-G8-2** | Zamanlanmış rapor alıcının yetki kapsamı dışında veri içermiyor | G8 | MGR-06 | `T-MGR-06-a`<br>`T-MGR-06-b` |
 | **AC-G8-3** | Dialer rıza/DNC/saat kurallarını ihlal eden arama yapmıyor | G8 | CC-15 | `T-CC-15-a`<br>`T-CC-15-b` |
-| **AC-G8-4** | Wallboard metrikleri santral verisiyle tutarlı (mutabakat testi) | G8 | CC-14, CC-21 | `T-AC-G8-4-a` (int: `apps/api/test/integration/wallboard/metrics-match-cdr-reconciliation.int.test.ts`) |
+| **AC-G8-4** | Wallboard metrikleri santral verisiyle tutarlı (mutabakat testi) | G8 | CC-14, CC-21 | `T-AC-G8-4-a` (int: `apps/api/test/wallboard.int.test.ts`) |
 | **AC-G8-5** | Export politika dışında reddediliyor ve audit'leniyor | G8 | MGR-07 | `T-MGR-07-a`<br>`T-MGR-07-b` |
 | **AC-G8-6** | Rapor sorguları operasyonel performansı bozmuyor (yük testi) | G8 | NFR-03, CC-19 | `T-NFR-03-b` |
 | **AC-G9-1** | Tüm ekranlar gerçek API'ye bağlı (mock yok) ve yetki/modül duyarlı | G9 | UI-08…UI-15, MOD-03 | `T-AC-G9-1-a` (e2e: `apps/web/e2e/shell/no-mock-data-all-screens-module-aware.spec.ts`) |

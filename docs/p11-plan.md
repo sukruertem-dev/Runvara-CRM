@@ -239,3 +239,116 @@ Her veri kümesi (`apps/api/src/modules/reports/datasets.ts`) şunları tanımla
 | Rapor sorguları operasyonel tabloları yormuyor (AC-F7-1, AC-G8-6) | `reports.perf.test.ts`, `docs/perf/p11-reports.md` |
 | Özet tablo ve canlı sorgu aynı sonucu veriyor | `reports.int.test.ts` |
 | Ekranlar | `reports.spec.ts` |
+
+# P11c — yönetici paneli, yeniden atama, devir, ekip aktivitesi, wallboard kuyrukları, liderlik tablosu
+
+Kapsam: MGR-02, MGR-03, MGR-08, CC-14, TRK-06; G8 "Yönetici cockpit API'leri", "Yeniden atama araçları", "Wallboard servisi", "Ekip aktivite denetimi; liderlik tablosu". Hedef ve gerçekleşme (P8b) ile onay kutusu (P8b) yeniden yapılmaz; panel bunları okur.
+
+## 15. Yetki
+- **Panel:** `manager.cockpit.view` (çekirdek), A22 satırında ("Dashboard özelleştirme", Yönetici hücresi "ekip panosu").
+  - Kapsam: Admin tümü, Yönetici ekibi, Analist tümü (okuma).
+  - Temsilcinin hücresi "kişisel" olduğundan kapsamı kendisidir. Panel ekip panosudur: kapsamı yalnızca kendisi olan kişiye menü görünmez, uç 403 döner (B152).
+  - Katalogdaki kullanılmayan `sales_tracking.manager_cockpit.view` kaldırılır; `/v1/manager` öneki çekirdeğe geçer. Böylece satış modülü olmayan çağrı merkezi tenant'ında da panel vardır.
+- **Kişiler:** panelde, yeniden atamada ve aktivitede listelenen kişiler `reports.view` kapsamıyla aynıdır. Yönetici için ekip üyeleri ve yönettiği üyeler, Admin ve Analist için bütün etkin üyeler.
+- **Yeniden atama:** `*record*.reassign` (A13).
+  - Kaynak kişinin kayıtlarından yalnızca çağıranın görebildiği ve yeniden atayabildiği kayıtlar taşınır.
+  - Hedef kişi `canAssignTo` ile denetlenir: Yönetici yalnızca kendi ekibine atar.
+- **Devir sihirbazı:** kayıtlar A13 ile taşınır. Ayrıca:
+  - üyeliği askıya almak `users.manage` ister (A04; Yönetici yalnızca ekibindeki kişi için);
+  - kişinin ekip ve kuyruk üyeliklerini kaldırmak `teams.members.manage` ister.
+- **Ekip aktivitesi (MGR-08):** `audit.read` (A23). Yönetici yalnızca ekibinin eylemlerini görür, Admin herkesinkini.
+- **Wallboard kuyrukları (CC-14):** `call_center.wallboard.view` (A32). Kuyruk görünür sayılır:
+  - kapsam tümüyse;
+  - ya da kuyruğun bağlı olduğu ekip çağıranın ekiplerinden biriyse (Yönetici: ekip/kuyruk, Çağrı temsilcisi: kendi kuyruğu).
+
+## 16. Yönetici paneli (MGR-02)
+`GET /v1/manager/board?period=today|week|month`. Satırlar kişi başınadır; ekip toplamı ayrıca döner.
+- **Veri:** rapor motorundan gelir (ADR-0028): aynı kayıt predicate'i, `reports.view` kapsamı, okuma havuzu ve önbellek.
+- **Görev:** açık, geciken (şu an) ve dönemde kapanan.
+- **B2B** (`sales_b2b` açık ve segment varsa): açık fırsat, pipeline değeri, durgun fırsat (şu an); dönemde kazanılan sayı ve tutar.
+- **B2C:** dönemde sipariş sayısı ve ciro.
+- **Çağrı** (`call_center` açıksa): dönemde çağrı, cevaplanan, AHT; kişinin şu anki temsilci durumu (CC-10).
+- **Hedef** (`sales_tracking` açıksa): kişinin bu dönemdeki hedef ilerlemesi ve risk bayrağı (P8b hedef servisi, kişinin `target.read` kapsamıyla).
+- **Uyarılar:** geciken görevi, durgun fırsatı ya da riskteki hedefi olan kişiler; ayrıca çağıranın karar bekleyen onay sayısı (P8b onay kutusu).
+- **Kapanmış modül:** bölümü yanıtta yoktur; ekranda sütun görünmez.
+
+## 17. Yeniden atama (MGR-03)
+- `GET /v1/manager/reassignments/preview?from=<user>`: çağıranın taşıyabileceği kayıt sayıları, türe göre. Türler:
+  - görev (sahip ve atanan);
+  - aday, kişi, firma, fırsat, talep;
+  - B2C müşteri (`customers.owner`);
+  - bekleyen geri arama.
+  - Açık ve kapalı kayıtlar ayrı sayılır.
+- `POST /v1/manager/reassignments` `{ from, to, types[], openOnly }`:
+  - Küme tabanlı tek işlem: her tür için `owner = from AND <çağıranın okuma predicate'i> AND <reassign kapsamı>`.
+  - Satır sürümü artar, `updated_at` dokunur. Her kayıt için `assigned` zaman çizelgesi olayı ve `record.reassigned` olayı (outbox, bildirim) üretilir.
+  - Denetim tek satırdır: `records.reassigned_bulk`; türe göre sayılar ve ilk 500 kimlik.
+  - Tek seferde en çok 5 000 kayıt (B153). Aşan tür 422 `REASSIGN_LIMIT` döner; çağıran türü bölerek ya da `openOnly` ile yeniden dener.
+  - Tekli yeniden atama mevcut `PATCH` uçlarıyla yapılır (değişmez).
+
+## 18. Ayrılan kullanıcı devri (MGR-03)
+`POST /v1/manager/handovers` `{ userId, to: { <tür>: userId }, suspend, removeMemberships }`. Varsayılan olarak her tür tek bir kişiye gider; türe göre başka kişi seçilebilir.
+- **Kayıtlar:** §17'deki kurallarla türe göre seçilen kişiye taşınır.
+- **Paylaşılan görünümler ve raporlar:** çalışma alanıyla paylaşılan kayıtlı görünüm, paylaşılan kayıtlı rapor ve zamanlaması yeni sahibe geçer. Kişisel olanlara dokunulmaz.
+- **Bekleyen onaylar:**
+  - kişinin talep ettikleri iptal edilmez, yalnızca listelenir;
+  - kişinin karar vereceği onaylar zaten yöneticisine yükselir (P8b), bu yüzden listelenir.
+- **İsteğe bağlı:**
+  - ekip ve kuyruk üyeliklerinden çıkarma;
+  - üyeliği askıya alma; oturumlar biter.
+- **Kayıt:** devir `user_handovers` satırıdır: kim, kimden, plan, sonuç, zaman. `GET /v1/manager/handovers?userId=` geçmişi döner. Denetim `user.handover`.
+- **Sonrası:** devirden sonra P11a'nın KVKK silmesi (`erase`) aktarılacak kayıt kalmadığı için yalnızca anonimleştirir.
+
+## 19. Ekip aktivite denetimi (MGR-08)
+`GET /v1/manager/activity?period=&userId=`
+- **Kişi başına sayılar** (dönemde): kayıt zaman çizelgesi olayları (`activity_events`, türe göre: oluşturma, alan ve durum değişikliği, atama, yorum, çağrı kaydı), kapanan görevler, oturum açma sayısı ve son etkinlik zamanı.
+- **Kişinin akışı** (`userId` verilince, sayfalı): olay türü, kayıt türü ve zaman.
+  - Kaydın adı yalnızca çağıran o kaydı okuyabiliyorsa gösterilir; diğerlerinde "erişiminiz olmayan kayıt" yazar.
+  - Böylece denetim, görmediği kaydın içeriğini sızdırmaz.
+- **Dizin:** `activity_events (tenant_id, actor_id, occurred_at)`.
+
+## 20. Wallboard kuyrukları (CC-14)
+`GET /v1/wallboard/queues`. Kuyruk başına, bugün (tenant saat dilimi):
+- şu an: bekleyen çağrı ve en uzun bekleme;
+- bugün: gelen, cevaplanan, terk ve terk oranı, hizmet seviyesi %, ASA;
+- kuyruğa bağlı ekipteki hazır, görüşmede ve molada temsilci sayısı.
+- Hesaplar rapor motorundaki tanımlarla aynıdır (terk: cevaplanmadan biten gelen çağrı; hizmet seviyesi: eşik içinde cevaplanan / biten gelen). Böylece wallboard ve çağrı raporu aynı sayıyı verir.
+- Mutabakat işinin (CC-21) CDR'dan tamamladığı çağrılar da sayılır; test bunu doğrular.
+- Ekran 10 saniyede bir yenilenir (temsilci ızgarasıyla aynı).
+- **Eşikler tenant ayarı olur** (B146 güncellenir): `call_center.service_level` `{ thresholdSeconds: 20, fcrHours: 72, attributionDays: 7 }`.
+  - Rapor motoru ve wallboard aynı değeri kullanır.
+  - Eşik özet tablonun parmak izine girer; değişince özet yeniden kurulur.
+
+## 21. Liderlik tablosu (TRK-06)
+- **Ayar:** `sales_tracking.leaderboard` `{ enabled: false, audience: 'team' | 'all', metrics: [...] }`. Varsayılan kapalı.
+- **Uç:** `GET /v1/leaderboard?metric=&period=today|week|month`.
+  - Ayar kapalıyken 404 `LEADERBOARD_DISABLED`.
+  - `audience: team` ise çağıranın ekip arkadaşları, `all` ise bütün etkin üyeler sıralanır.
+- **Ölçüler:** kazanılan tutar, kazanılan sayı, sipariş cirosu, cevaplanan çağrı, kapanan görev.
+- **Kapsam:** liderlik tablosu kayıt kapsamını bilerek aşar; kişinin görmediği kayıtların toplamı da sayılır (Admin'in açık kararı, B154). Yalnızca kişi adı, sıra ve tek bir toplam döner; kayıt dönmez. Segment RLS'i uygulanır: segmenti olmayan kişi o segmentin cirosunu görmez.
+- **Ekran:** `/targets` sayfasında "Liderlik" sekmesi; ayar kapalıyken görünmez.
+
+## 22. Ekranlar
+- **`/manager`** sekmeleri:
+  - "Ekip" (kişi tablosu, uyarılar, ekip toplamı);
+  - "Aktivite";
+  - "Yeniden atama".
+- **Devir sihirbazı:** `/manager/handover`.
+  1. Kişi seçimi.
+  2. Önizleme (türe göre sayılar).
+  3. Türe göre hedef kişi.
+  4. Seçenekler (üyelikleri kaldır, askıya al).
+  5. Onay ve sonuç.
+- **Wallboard:** temsilci ızgarasının üstünde kuyruk kartları.
+- **Ayarlar:** çağrı merkezi ayarlarında hizmet seviyesi eşikleri; hedefler sayfasında liderlik tablosu ayarı (Admin).
+
+## 23. Kabul (P11c)
+| Kriter | Kanıt |
+|---|---|
+| Panel yalnızca ekibin verisini gösteriyor; toplamlar dahil (MGR-02, AC-G8-1) | `manager.int.test.ts` |
+| Toplu yeniden atama kapsam dışı kaydı taşımıyor ve denetleniyor (MGR-03) | `manager.int.test.ts` |
+| Devir sihirbazı kayıtları, paylaşılan görünümleri ve raporları devrediyor; askıya alma oturumları bitiriyor (MGR-03) | `manager.int.test.ts` |
+| Ekip aktivite denetimi yalnızca kendi ekibi için (MGR-08) | `manager.int.test.ts` |
+| Wallboard metrikleri santral verisiyle ve çağrı raporuyla tutarlı (mutabakat dahil) | `wallboard.int.test.ts` |
+| Liderlik tablosu tenant ayarıyla açılıp kapanıyor (TRK-06) | `manager.int.test.ts` |
+| Ekranlar | `manager.spec.ts` |
