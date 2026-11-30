@@ -74,10 +74,11 @@ function TeamTab({ period }: { period: Period }) {
 }
 
 function Kpis({ b }: { b: Board }) {
-  const tiles: { key: string; label: string; value: string; tone?: 'danger' }[] = [
-    { key: 'open', label: t('mgr.kpi.open'), value: formatNumber(b.totals.tasks.open) },
-    { key: 'overdue', label: t('mgr.kpi.overdue'), value: formatNumber(b.totals.tasks.overdue), ...(b.totals.tasks.overdue > 0 ? { tone: 'danger' as const } : {}) },
-  ];
+  const tiles: { key: string; label: string; value: string; tone?: 'danger' }[] = [];
+  if (b.totals.tasks) {
+    tiles.push({ key: 'open', label: t('mgr.kpi.open'), value: formatNumber(b.totals.tasks.open) });
+    tiles.push({ key: 'overdue', label: t('mgr.kpi.overdue'), value: formatNumber(b.totals.tasks.overdue), ...(b.totals.tasks.overdue > 0 ? { tone: 'danger' as const } : {}) });
+  }
   if (b.totals.b2b) {
     tiles.push({ key: 'pipeline', label: t('mgr.kpi.pipeline'), value: b.totals.b2b.pipelineValue === null ? t('mgr.hidden') : valueText(b.totals.b2b.pipelineValue, 'money', b.currency) });
     tiles.push({ key: 'won', label: t('mgr.kpi.won'), value: b.totals.b2b.wonAmount === null ? formatNumber(b.totals.b2b.wonCount) : valueText(b.totals.b2b.wonAmount, 'money', b.currency) });
@@ -106,7 +107,7 @@ function People({ b }: { b: Board }) {
         <thead className="text-xs text-fg-muted">
           <tr className="border-b border-line">
             <th scope="col" className="px-3 py-2 font-medium">{t('mgr.col.person')}</th>
-            <th scope="col" className="py-2 pr-3 font-medium">{t('mgr.col.tasks')}</th>
+            {b.sections.tasks ? <th scope="col" className="py-2 pr-3 font-medium">{t('mgr.col.tasks')}</th> : null}
             {b.sections.b2b ? <th scope="col" className="py-2 pr-3 font-medium">{t('mgr.col.pipeline')}</th> : null}
             {b.sections.b2b ? <th scope="col" className="py-2 pr-3 font-medium">{t('mgr.col.won')}</th> : null}
             {b.sections.b2c ? <th scope="col" className="py-2 pr-3 font-medium">{t('mgr.col.orders')}</th> : null}
@@ -127,7 +128,7 @@ function PersonRow({ p, b, money, cell }: { p: BoardPerson; b: Board; money: (v:
   return (
     <tr className="border-b border-line last:border-0" data-testid="manager-person">
       <th scope="row" className="px-3 py-2 text-left align-top font-semibold">{p.user.displayName}</th>
-      <td className={cell}>{t('mgr.tasks', { open: String(p.tasks.open), overdue: String(p.tasks.overdue), closed: String(p.tasks.closed) })}</td>
+      {b.sections.tasks ? <td className={cell}>{p.tasks ? t('mgr.tasks', { open: String(p.tasks.open), overdue: String(p.tasks.overdue), closed: String(p.tasks.closed) }) : '–'}</td> : null}
       {b.sections.b2b ? (
         <td className={cell}>
           {p.b2b ? t('mgr.pipeline', { open: String(p.b2b.open), value: money(p.b2b.pipelineValue) }) : '–'}

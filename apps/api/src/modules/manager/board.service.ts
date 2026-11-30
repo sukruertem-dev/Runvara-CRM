@@ -76,26 +76,35 @@ export class ManagerBoardService {
   async board(t: TenantRequestContext, period: z.output<typeof ManagerPeriod>): Promise<Board> {
     assertBoard(t);
     const { kind, people } = await scopedPeople(this.db, t);
-    const has = {
-      tasks: datasetAvailable(t, DATASETS.tasks),
-      b2b: datasetAvailable(t, DATASETS.opportunities),
-      b2c: datasetAvailable(t, DATASETS.orders),
-      calls: datasetAvailable(t, DATASETS.calls),
-    };
     const oppMeasures = new Set(visibleParts(t, DATASETS.opportunities).measures.map((m) => m.key));
     const q = (dataset: Query['dataset'], measures: string[], group: string, extra: Partial<Query> = {}): Query =>
       ReportQuery.parse({ dataset, measures, groupBy: [{ field: group }], limit: 500, ...extra });
-    const wanted: { key: string; query: Query; current: boolean }[] = [];
-    if (has.tasks) {
-      wanted.push({ key: 'tasksNow', query: q('tasks', ['open', 'overdue'], 'person'), current: true });
-      wanted.push({ key: 'tasksClosed', query: q('tasks', ['closed'], 'person', { dateField: 'closed' }), current: false });
-    }
-    if (has.b2b) {
-      wanted.push({ key: 'oppNow', query: q('opportunities', ['open', 'stale', ...(oppMeasures.has('pipelineValue') ? ['pipelineValue'] : [])], 'owner'), current: true });
-      wanted.push({ key: 'oppWon', query: q('opportunities', ['wonCount', ...(oppMeasures.has('wonAmount') ? ['wonAmount'] : [])], 'owner', { dateField: 'closed' }), current: false });
-    }
-    if (has.b2c) wanted.push({ key: 'orders', query: q('orders', ['count', 'revenue'], 'owner'), current: false });
-    if (has.calls) wanted.push({ key: 'calls', query: q('calls', ['count', 'answered', 'ahtSec'], 'agent'), current: false });
+    // A part of the board needs its data set and every date, grouping and measure it asks for to be visible to the
+    // caller (field-level security); otherwise the part is left out, never the whole board.
+    const fits = (query: Query): boolean => {
+      const d = DATASETS[query.dataset];
+      if (!datasetAvailable(t, d)) return false;
+      const v = visibleParts(t, d);
+      return v.dates.includes(query.dateField ?? d.defaultDate)
+        && query.groupBy.every((g) => v.dimensions.some((x) => x.key === g.field))
+        && query.measures.every((m) => v.measures.some((x) => x.key === m));
+    };
+    const parts = {
+      tasks: [{ key: 'tasksNow', query: q('tasks', ['open', 'overdue'], 'person'), current: true }, { key: 'tasksClosed', query: q('tasks', ['closed'], 'person', { dateField: 'closed' }), current: false }],
+      b2b: [
+        { key: 'oppNow', query: q('opportunities', ['open', 'stale', ...(oppMeasures.has('pipelineValue') ? ['pipelineValue'] : [])], 'owner'), current: true },
+        { key: 'oppWon', query: q('opportunities', ['wonCount', ...(oppMeasures.has('wonAmount') ? ['wonAmount'] : [])], 'owner', { dateField: 'closed' }), current: false },
+      ],
+      b2c: [{ key: 'orders', query: q('orders', ['count', 'revenue'], 'owner'), current: false }],
+      calls: [{ key: 'calls', query: q('calls', ['count', 'answered', 'ahtSec'], 'agent'), current: false }],
+    };
+    const has = {
+      tasks: parts.tasks.every((s) => fits(s.query)),
+      b2b: parts.b2b.every((s) => fits(s.query)),
+      b2c: parts.b2c.every((s) => fits(s.query)),
+      calls: parts.calls.every((s) => fits(s.query)),
+    };
+    const wanted = (Object.keys(parts) as (keyof typeof parts)[]).flatMap((k) => (has[k] ? parts[k] : []));
 
     const result = await this.reports.runSections(t, wanted, boardPeriod(period, t.tenant.timezone));
     const sec = (key: string) => byPerson(result.sections.find((s) => s.key === key));
@@ -117,14 +126,14 @@ export class ManagerBoardService {
     const callsOf = (r: Record<string, unknown> | undefined) => ({ count: int(r?.count), answered: int(r?.answered), ahtSec: r?.ahtSec === null || r?.ahtSec === undefined ? null : Number(r.ahtSec) });
 
     const rows: Person[] = people.map((p) => {
-      const tasks = tasksOf(tasksNow.rows.get(p.id), tasksClosed.rows.get(p.id));
+      const tasks = has.tasks ? tasksOf(tasksNow.rows.get(p.id), tasksClosed.rows.get(p.id)) : null;
       const b2b = has.b2b ? b2bOf(oppNow.rows.get(p.id), oppWon.rows.get(p.id)) : null;
       const st = states.find((s) => s.user_id === p.id);
       const mine = targets.filter((g) => g.subject.id === p.id).map((g) => ({
         id: g.id, metric: g.metric, targetValue: g.targetValue, actual: g.actual, progress: g.progressPercent, elapsed: g.elapsedPercent, atRisk: g.atRisk,
       }));
       const alerts: Person['alerts'] = [];
-      if (tasks.overdue > 0) alerts.push('overdue');
+      if (tasks && tasks.overdue > 0) alerts.push('overdue');
       if (b2b && b2b.stale > 0) alerts.push('stale');
       if (mine.some((g) => g.atRisk)) alerts.push('target_at_risk');
       return {
@@ -146,10 +155,10 @@ export class ManagerBoardService {
       scope: kind,
       currency: result.currency,
       generatedAt: result.generatedAt,
-      sections: { b2b: has.b2b, b2c: has.b2c, calls: has.calls, targets: withTargets },
+      sections: { tasks: has.tasks, b2b: has.b2b, b2c: has.b2c, calls: has.calls, targets: withTargets },
       people: rows,
       totals: {
-        tasks: tasksOf(tasksNow.totals, tasksClosed.totals),
+        tasks: has.tasks ? tasksOf(tasksNow.totals, tasksClosed.totals) : null,
         b2b: has.b2b ? b2bOf(oppNow.totals, oppWon.totals) : null,
         b2c: has.b2c ? b2cOf(orders.totals) : null,
         calls: has.calls ? callsOf(calls.totals) : null,

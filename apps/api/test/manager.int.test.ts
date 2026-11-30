@@ -73,7 +73,7 @@ describe('the manager board (MGR-02)', () => {
     expect((r?.targets as Json[])[0]).toMatchObject({ metric: 'won_amount', actual: '1000' });
     expect(r?.alerts).toContain('overdue');
     expect(b.totals).toMatchObject({ tasks: { open: 2, overdue: 1 }, b2b: { open: 1, wonAmount: '1000.00' } });
-    expect(b.sections).toEqual({ b2b: true, b2c: false, calls: false, targets: true });
+    expect(b.sections).toEqual({ tasks: true, b2b: true, b2c: false, calls: false, targets: true });
     expect(b.b2c ?? null).toBeNull();
 
     for (const c of [w.c, w.analyst.c]) {
@@ -98,6 +98,11 @@ describe('the manager board (MGR-02)', () => {
     ok(await w.c.put('/v1/field-policies', { roleId: mgrRole, resourceType: 'opportunity', field: 'amount', access: 'hidden' }));
     const hidden = ok(await w.mgr.c.get(`${M}/board?period=week`));
     expect(person(hidden, w.rep.userId)?.b2b).toMatchObject({ open: 1, pipelineValue: null, wonCount: 1, wonAmount: null });
+    // A hidden date a part needs leaves that part out, never the whole board.
+    ok(await w.c.put('/v1/field-policies', { roleId: mgrRole, resourceType: 'opportunity', field: 'closedAt', access: 'hidden' }));
+    const noClose = ok(await w.mgr.c.get(`${M}/board?period=week`));
+    expect(noClose.sections).toMatchObject({ tasks: true, b2b: false });
+    expect(person(noClose, w.rep.userId)).toMatchObject({ tasks: { open: 2, overdue: 1 }, b2b: null });
     expect(code(await w.mgr.c.get(`${M}/board?period=year`))).toBe('VALIDATION_FAILED');
   });
 });
@@ -198,6 +203,14 @@ describe('team activity (MGR-08)', () => {
     expect(feed.find((e) => e.recordId === own.id)).toMatchObject({ readable: true, recordName: 'Görünen iş' });
     expect(feed.find((e) => e.recordId === priv.id)).toMatchObject({ readable: false, recordName: null });
     expect((await w.mgr.c.get(`${M}/activity?userId=${w.other.userId}`)).status).toBe(404);
+    // A hidden name field hides the name too: the record is readable, its name is not shown.
+    const o = await opp(w.rep.c, { name: 'Gizli adlı fırsat', amount: '10' });
+    const roles = ok(await w.c.get('/v1/roles')).data as Json[];
+    const seen = (ok(await w.mgr.c.get(`${M}/activity?period=today&userId=${w.rep.userId}`)).feed as Json[]).find((e) => e.recordId === o.id);
+    expect(seen).toMatchObject({ readable: true, recordName: 'Gizli adlı fırsat' });
+    ok(await w.c.put('/v1/field-policies', { roleId: String(roles.find((x) => x.key === 'manager')?.id), resourceType: 'opportunity', field: 'name', access: 'hidden' }));
+    const masked = (ok(await w.mgr.c.get(`${M}/activity?period=today&userId=${w.rep.userId}`)).feed as Json[]).find((e) => e.recordId === o.id);
+    expect(masked).toMatchObject({ readable: true, recordName: null });
     // Admin: everyone; a rep: no audit right.
     expect(((ok(await w.c.get(`${M}/activity`))).people as Json[]).map((p) => (p.user as Json).id)).toContain(w.other.userId);
     expect((await w.rep.c.get(`${M}/activity`)).status).toBe(403);

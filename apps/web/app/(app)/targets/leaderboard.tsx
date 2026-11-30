@@ -1,6 +1,7 @@
 'use client';
 
 import { Alert, Button, Checkbox, Field, SegmentedControl, Select, Skeleton, Switch, useToast } from '@flexa/ui';
+import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { ApiError } from '../../../lib/api';
 import { useApp } from '../../../lib/app-context';
@@ -37,7 +38,7 @@ export function LeaderboardSection() {
         ) : null}
       </div>
       {board.data ? <Ranks r={board.data} /> : board.isError && !off ? <Alert kind="error">{errorText(board.error)}</Alert> : !board.isError ? <Skeleton className="h-32 w-full" /> : null}
-      {admin ? <Settings /> : null}
+      {admin ? <Settings onSaved={() => { setMetric(null); }} /> : null}
     </section>
   );
 }
@@ -60,14 +61,15 @@ function Ranks({ r }: { r: Ranking }) {
   );
 }
 
-function Settings() {
+function Settings({ onSaved }: { onSaved: () => void }) {
   const layer = useConfigLayer('sales_tracking.leaderboard', 'tenant');
   if (!layer.data) return null;
-  return <SettingsForm key={String(layer.data.version)} layer={layer.data} />;
+  return <SettingsForm key={String(layer.data.version)} layer={layer.data} onSaved={onSaved} />;
 }
 
-function SettingsForm({ layer }: { layer: ConfigLayer }) {
+function SettingsForm({ layer, onSaved }: { layer: ConfigLayer; onSaved: () => void }) {
   const write = useWriteConfig();
+  const qc = useQueryClient();
   const { toast } = useToast();
   const [v, setV] = useState<Setting>(layer.effective as unknown as Setting);
   const [error, setError] = useState<string | null>(null);
@@ -76,7 +78,12 @@ function SettingsForm({ layer }: { layer: ConfigLayer }) {
       e.preventDefault();
       setError(null);
       write.mutateAsync({ key: 'sales_tracking.leaderboard', scope: 'tenant', value: v, version: layer.version })
-        .then(() => { toast({ kind: 'success', title: t('lb.saved') }); }, (err: unknown) => { setError(errorText(err)); });
+        .then(() => {
+          // The ranking reads the setting: show the new one at once, from the first enabled measure.
+          onSaved();
+          void qc.invalidateQueries({ queryKey: ['leaderboard'] });
+          toast({ kind: 'success', title: t('lb.saved') });
+        }, (err: unknown) => { setError(errorText(err)); });
     }}>
       <p className="m-0 font-semibold">{t('lb.settings')}</p>
       {error ? <Alert kind="error">{error}</Alert> : null}

@@ -3,7 +3,7 @@ import type { TeamActivity, TeamActivityQuery, z } from '@flexa/contracts';
 import { sql, type Db, type DbHandle, type SQL } from '@flexa/db';
 import { authorize } from '../../common/authorize';
 import { ProblemError } from '../../common/problem';
-import { recordPredicate, uuidArray } from '../../common/record-access';
+import { hiddenFields, recordPredicate, uuidArray, type ShareType } from '../../common/record-access';
 import { dbCtx, type TenantRequestContext } from '../../common/request-context';
 import { DB } from '../../infra/tokens';
 import { CRM, type CrmType } from '../crm/crm-objects';
@@ -18,6 +18,14 @@ import { boardPeriod } from './board.service';
 type Activity = z.output<typeof TeamActivity>;
 const PAGE = 50;
 const TITLE: Record<CrmType, string> = { account: 'name', contact: 'full_name', lead: 'full_name', opportunity: 'name', case: 'subject' };
+/** The view fields a record's name shows (field-level security): any of them hidden, the name is not shown. */
+const NAME_FIELDS: Record<ShareType, readonly string[]> = {
+  task: ['title'], account: ['name'], contact: ['fullName', 'firstName', 'lastName'], lead: ['fullName', 'firstName', 'lastName'], opportunity: ['name'], case: ['subject'],
+};
+const nameHidden = (t: TenantRequestContext, type: ShareType): boolean => {
+  const hidden = hiddenFields(t, type);
+  return NAME_FIELDS[type].some((f) => hidden.has(f));
+};
 
 @Injectable()
 export class TeamActivityService {
@@ -26,15 +34,15 @@ export class TeamActivityService {
   /** SQL over an event `e`: may the caller read its record now, and the record's name. */
   private async readable(tx: Db, t: TenantRequestContext): Promise<{ ok: SQL; name: SQL }> {
     const ok = [sql`WHEN e.record_type = 'task' THEN EXISTS (SELECT 1 FROM ${TASK_SHAPE.from} WHERE t.id = e.record_id AND t.deleted_at IS NULL AND ${await taskReadPredicate(tx, t)})`];
-    const name = [sql`WHEN e.record_type = 'task' THEN (SELECT t.title FROM tasks t WHERE t.id = e.record_id)`];
+    const name = nameHidden(t, 'task') ? [] : [sql`WHEN e.record_type = 'task' THEN (SELECT t.title FROM tasks t WHERE t.id = e.record_id)`];
     if (t.authz.enabledModules.has('crm')) {
       for (const type of Object.keys(CRM) as CrmType[]) {
         const def = CRM[type];
         ok.push(sql`WHEN e.record_type = ${type} THEN EXISTS (SELECT 1 FROM ${def.from} WHERE t.id = e.record_id AND t.deleted_at IS NULL AND ${await recordPredicate(tx, t, def.shape, 'read')})`);
-        name.push(sql`WHEN e.record_type = ${type} THEN (SELECT t.${sql.raw(TITLE[type])} FROM ${sql.raw(def.table)} t WHERE t.id = e.record_id)`);
+        if (!nameHidden(t, type)) name.push(sql`WHEN e.record_type = ${type} THEN (SELECT t.${sql.raw(TITLE[type])} FROM ${sql.raw(def.table)} t WHERE t.id = e.record_id)`);
       }
     }
-    return { ok: sql`CASE ${sql.join(ok, sql` `)} ELSE false END`, name: sql`CASE ${sql.join(name, sql` `)} END` };
+    return { ok: sql`CASE ${sql.join(ok, sql` `)} ELSE false END`, name: name.length ? sql`CASE ${sql.join(name, sql` `)} END` : sql`NULL::text` };
   }
 
   async activity(t: TenantRequestContext, q: z.output<typeof TeamActivityQuery>): Promise<Activity> {

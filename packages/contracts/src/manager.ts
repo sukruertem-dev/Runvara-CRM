@@ -25,7 +25,7 @@ export const BOARD_ALERTS = ['overdue', 'stale', 'target_at_risk'] as const;
 
 export const BoardPerson = z.object({
   user: Person,
-  tasks: TaskFigures,
+  tasks: TaskFigures.nullable(),
   b2b: B2bFigures.nullable(),
   b2c: B2cFigures.nullable(),
   calls: CallFigures.extend({ state: AgentState, stateSince: DateTime.nullable() }).nullable(),
@@ -39,11 +39,12 @@ export const ManagerBoard = z
     scope: z.enum(['team', 'all']),
     currency: z.string(),
     generatedAt: DateTime,
-    /** Which parts the workspace has (a module off, or a segment the caller lacks, leaves its part out). */
-    sections: z.object({ b2b: z.boolean(), b2c: z.boolean(), calls: z.boolean(), targets: z.boolean() }),
+    /** Which parts the caller gets: a module off, a segment they lack, or a field hidden from them (a date, a grouping
+     *  or a measure the part needs) leaves the part out; the rest of the board stays. */
+    sections: z.object({ tasks: z.boolean(), b2b: z.boolean(), b2c: z.boolean(), calls: z.boolean(), targets: z.boolean() }),
     people: z.array(BoardPerson),
     /** Over every record in scope (people no longer listed included). */
-    totals: z.object({ tasks: TaskFigures, b2b: B2bFigures.nullable(), b2c: B2cFigures.nullable(), calls: CallFigures.nullable() }),
+    totals: z.object({ tasks: TaskFigures.nullable(), b2b: B2bFigures.nullable(), b2c: B2cFigures.nullable(), calls: CallFigures.nullable() }),
     /** Approvals waiting for the caller's decision; null without the approval inbox. */
     pendingApprovals: z.number().int().nullable(),
   })
