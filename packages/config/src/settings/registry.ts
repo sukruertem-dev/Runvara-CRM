@@ -375,6 +375,28 @@ export const CONFIG_KEYS: readonly ConfigKeyDef[] = [
     default: { enabled: false, notifyAgent: true },
   },
   {
+    key: 'ai_assistant.settings',
+    module: 'ai_assistant',
+    schemaVersion: 1,
+    description: 'AI assistant (AIP-04, P12a): off until the Admin turns it on; the features allowed, the model (from the platform registry), a monthly token cap below the plan, the output language, and consent for a model outside the platform (off by default; data then leaves it).',
+    overridableAt: ['tenant'],
+    portable: false,
+    schema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['enabled', 'features', 'modelKey', 'monthlyTokenLimit', 'language', 'externalConsent'],
+      properties: {
+        enabled: { type: 'boolean' },
+        features: { type: 'array', uniqueItems: true, maxItems: 10, items: { enum: ['day', 'summary', 'report', 'query', 'notes'] } },
+        modelKey: { anyOf: [{ type: 'null' }, { type: 'string', pattern: '^[a-z0-9][a-z0-9._:-]{1,79}$' }] },
+        monthlyTokenLimit: { anyOf: [{ type: 'null' }, { type: 'integer', minimum: 0, maximum: 1000000000 }] },
+        language: { enum: ['auto', 'tr', 'en'] },
+        externalConsent: { type: 'boolean' },
+      },
+    },
+    default: { enabled: false, features: ['day', 'summary', 'report', 'query', 'notes'], modelKey: null, monthlyTokenLimit: null, language: 'auto', externalConsent: false },
+  },
+  {
     key: 'dialer.retry_rules',
     module: 'dialer',
     schemaVersion: 1,

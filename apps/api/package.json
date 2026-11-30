@@ -34,6 +34,7 @@
     "@flexa/sla": "workspace:*",
     "@flexa/tabular": "workspace:*",
     "@flexa/telephony": "workspace:*",
+    "@flexa/ai-gateway": "workspace:*",
     "@flexa/workflow": "workspace:*",
     "@nestjs/common": "11.2.11",
     "@nestjs/core": "11.2.11",

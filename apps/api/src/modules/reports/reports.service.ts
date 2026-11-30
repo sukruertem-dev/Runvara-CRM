@@ -116,10 +116,12 @@ export class ReportsService {
     }, period);
   }
 
-  /** Several queries computed together as the caller (the manager's board): the same scope, pool and cache as any
-   *  report. Each section keeps its key; the caller leaves out data sets that are not there for them. */
-  runSections(t: TenantRequestContext, sections: readonly { key: string; query: Query; current: boolean }[], period: Period): Promise<Result> {
-    return this.compute(t, { titleKey: 'manager.board', sections: sections.map((s) => ({ ...s, chart: 'table' as const })) }, period);
+  /** Several queries computed together as the caller (the manager's board, the AI collector): the same scope and pool
+   *  as any report. Each section keeps its key; the caller leaves out data sets that are not there for them. `live`
+   *  skips the result cache and the daily summary, for figures that must agree with records read at the same moment
+   *  (the AI packet lists records next to its numbers). */
+  runSections(t: TenantRequestContext, sections: readonly { key: string; query: Query; current: boolean }[], period: Period, opts: { live?: boolean } = {}): Promise<Result> {
+    return this.compute(t, { titleKey: 'manager.board', sections: sections.map((s) => ({ ...s, chart: 'table' as const })) }, period, opts.live === true);
   }
 
   runDefinition(t: TenantRequestContext, def: Definition): Promise<Result> {
@@ -139,24 +141,26 @@ export class ReportsService {
     await this.db.withTenant(dbCtx(t), async (tx) => { await plan(tx, { ...(await this.calc(tx, t)), t }, def.query, null); });
   }
 
-  private async compute(t: TenantRequestContext, wanted: Wanted, period: Period): Promise<Result> {
+  private async compute(t: TenantRequestContext, wanted: Wanted, period: Period, live = false): Promise<Result> {
     const scope = reportScope(t);
     const range = resolvePeriod(period, t.tenant.timezone);
     // The settings the SQL depends on (stale days, call thresholds) are part of the key: a change shows at once.
     const calc = await this.db.withTenant(dbCtx(t), (tx) => this.calc(tx, t));
     const key = this.rm.key(t, { wanted, range, scope, calc });
-    const { value, cached } = await this.rm.cached(key, () => this.rm.read(t, async (tx) => {
+    const run = () => this.rm.read(t, async (tx) => {
       const cx: Cx = { ...calc, t };
       const sections: Section[] = [];
       for (const s of wanted.sections) {
         if (isSpecial(s)) { sections.push(await runSpecial(tx, cx, s, range, scope)); continue; }
         const p = await plan(tx, cx, s.query, s.current ? null : range);
-        const fresh = summaryEligible(p, scope, this.fullRead(t, p.dataset)) ? await this.freshAt(tx, p.dataset, cx) : null;
+        const fresh = !live && summaryEligible(p, scope, this.fullRead(t, p.dataset)) ? await this.freshAt(tx, p.dataset, cx) : null;
         const out = fresh ? await runSummary(tx, cx, p, fresh) : await runLive(tx, cx, p, scope);
         sections.push(wanted.titleKey ? { ...out, key: s.key, titleKey: `report.section.${s.key}`, chart: s.chart } : out);
       }
       return { titleKey: wanted.titleKey, period: range, scope: scope.kind, currency: t.tenant.currency, generatedAt: new Date().toISOString(), cached: false, sections } satisfies Result;
-    }));
+    });
+    if (live) return run();
+    const { value, cached } = await this.rm.cached(key, run);
     return { ...value, cached };
   }
 

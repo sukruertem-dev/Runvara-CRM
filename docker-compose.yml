@@ -105,6 +105,9 @@ services:
       S3_BUCKET: flexa
       S3_ACCESS_KEY_ID: local
       S3_SECRET_ACCESS_KEY: local
+      # AI assistant (P12a): the model server of the `ai` profile (http://ollama:11434); empty = every AI feature answers
+      # with its deterministic fallback.
+      AI_BASE_URL: ${AI_BASE_URL:-}
     ports: ["127.0.0.1:${FLEXA_API_PORT:-4000}:4000"]
     depends_on:
       migrate: { condition: service_completed_successfully }
@@ -160,7 +163,36 @@ services:
       timeout: 3s
       retries: 30
 
+
+  # P12a (ADR-0025, docs/ai/sizing.md): a local model server for the AI assistant, CPU only. Not started unless asked:
+  #   docker compose --profile ai up -d ollama ollama-pull     # then set AI_BASE_URL=http://ollama:11434
+  ollama:
+    image: ollama/ollama:0.34.4
+    profiles: ["ai"]
+    environment:
+      OLLAMA_NUM_PARALLEL: "1"
+      OLLAMA_KEEP_ALIVE: "30m"
+    volumes: ["ollamadata:/root/.ollama"]
+    ports: ["127.0.0.1:${FLEXA_OLLAMA_PORT:-11434}:11434"]
+    mem_limit: 3200m
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  # Pulls the default model once (Qwen3 1.7B, Apache 2.0); AI_MODEL picks another tag from the registry.
+  ollama-pull:
+    image: ollama/ollama:0.34.4
+    profiles: ["ai"]
+    entrypoint: ["ollama", "pull", "${AI_MODEL:-qwen3:1.7b}"]
+    environment:
+      OLLAMA_HOST: ollama:11434
+    depends_on:
+      ollama: { condition: service_healthy }
+    restart: "no"
 volumes:
+  ollamadata:
   s3data:
   pgdata:
   redisdata:

@@ -22,6 +22,7 @@ import * as TR from './transfer';
 import * as RP from './reports';
 import * as MG from './manager';
 import * as DQ from './dialer-qa';
+import * as AI from './ai';
 
 export type HttpMethod = 'get' | 'post' | 'put' | 'patch' | 'delete';
 export type AuthMode = 'none' | 'access' | 'tenant' | 'refresh_cookie';
@@ -533,6 +534,17 @@ export const ENDPOINTS: readonly EndpointSpec[] = [
   { method: 'get', path: '/v1/qa/evaluations/{id}/mentionable', summary: 'People who may be mentioned in the coaching note: those who may read the evaluation (?q=)', tag: 'qa', auth: 'tenant', responses: { 200: R.MentionableResponse }, errors: [401, 403, 404] },
   { method: 'post', path: '/v1/qa/evaluations/{id}/acknowledge', summary: 'The evaluated agent acknowledges the result, with a response', tag: 'qa', auth: 'tenant', body: DQ.QaAcknowledge, responses: { 200: DQ.QaEvaluationView }, errors: [400, 401, 403, 404, 409] },
   { method: 'get', path: '/v1/qa/summary', summary: 'Evaluations, average score and critical fails per agent in scope', tag: 'qa', auth: 'tenant', responses: { 200: DQ.QaSummary }, errors: [401, 403, 404] },
+  { method: 'get', path: '/v1/ai/status', summary: 'Whether the assistant runs for the caller: platform and workspace switches, model, health, usage', tag: 'ai', auth: 'tenant', responses: { 200: AI.AiStatus }, errors: [401, 403, 404] },
+  { method: 'post', path: '/v1/ai/preview', summary: 'The caller’s day: the deterministic packet and, when the model is there, its checked narrative', tag: 'ai', auth: 'tenant', body: AI.AiPreviewRequest, responses: { 200: AI.AiResult }, errors: [400, 401, 403, 404, 429] },
+  { method: 'post', path: '/v1/ai/jobs', summary: 'Queue a narrative for the caller (asynchronous, fair per tenant)', tag: 'ai', auth: 'tenant', body: AI.AiJobCreate, responses: { 202: AI.AiJobView }, errors: [400, 401, 403, 404, 429] },
+  { method: 'get', path: '/v1/ai/jobs/{id}', summary: 'A queued narrative of the caller', tag: 'ai', auth: 'tenant', responses: { 200: AI.AiJobView }, errors: [401, 403, 404] },
+  { method: 'get', path: '/v1/ai/glossary', summary: 'Workspace terms the assistant uses', tag: 'ai', auth: 'tenant', responses: { 200: AI.AiGlossaryResponse }, errors: [401, 403, 404] },
+  { method: 'put', path: '/v1/ai/glossary', summary: 'Replace the workspace terms (AI02)', tag: 'ai', auth: 'tenant', body: AI.AiGlossaryPut, responses: { 200: AI.AiGlossaryResponse }, errors: [400, 401, 403, 404] },
+  { method: 'post', path: '/v1/ai/kill-switch', summary: 'Stop (or restart) the assistant in this workspace at once (AI03), audited', tag: 'ai', auth: 'tenant', body: AI.AiKillSwitch, responses: { 200: AI.AiStatus }, errors: [400, 401, 403, 404] },
+  { method: 'get', path: '/v1/ai/usage', summary: 'AI requests (metadata only): who, feature, model, outcome, tokens (AI13; a Manager sees their teams)', tag: 'ai', auth: 'tenant', responses: { 200: AI.AiUsageResponse }, errors: [400, 401, 403, 404] },
+  { method: 'get', path: '/v1/operator/ai/models', summary: 'Operator: the model registry and the platform AI switch', tag: 'operator', auth: 'access', responses: { 200: AI.AiModelListResponse }, errors: [401, 403] },
+  { method: 'put', path: '/v1/operator/ai/models', summary: 'Operator: add or change a model (licence and commercial use required), audited', tag: 'operator', auth: 'access', body: AI.AiModelInput, responses: { 200: AI.AiModelView }, errors: [400, 401, 403] },
+  { method: 'post', path: '/v1/operator/ai/kill-switch', summary: 'Operator: stop (or restart) AI on the whole platform, audited', tag: 'operator', auth: 'access', body: AI.AiKillSwitch, responses: { 200: AI.AiModelListResponse }, errors: [400, 401, 403] },
   { method: 'get', path: '/v1/dialer/lists', summary: 'Dialer lists in scope', tag: 'dialer', auth: 'tenant', responses: { 200: DS.DialerListListResponse }, errors: [401, 403, 404] },
   { method: 'post', path: '/v1/dialer/lists', summary: 'Add a dialer list', tag: 'dialer', auth: 'tenant', body: DS.DialerListCreate, responses: { 201: DS.DialerListView }, errors: [400, 401, 403, 404, 409, 422] },
   { method: 'patch', path: '/v1/dialer/lists/{id}', summary: 'Change a dialer list (If-Match)', tag: 'dialer', auth: 'tenant', body: DS.DialerListPatch, responses: { 200: DS.DialerListView }, errors: [400, 401, 403, 404, 409, 412, 422, 428] },

@@ -1472,10 +1472,7 @@
         ]
       },
       "configKeys": [
-        "ai.enabled",
-        "ai.model",
-        "ai.glossary",
-        "ai.summary_time"
+        "ai_assistant.settings"
       ],
       "planEntitlement": {
         "includedIn": [
