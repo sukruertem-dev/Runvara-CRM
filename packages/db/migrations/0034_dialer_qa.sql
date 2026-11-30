@@ -71,11 +71,15 @@ ALTER TABLE calls ADD CONSTRAINT calls_dialer_entry_fk FOREIGN KEY (tenant_id, d
 CREATE INDEX calls_dialer_entry ON calls (tenant_id, dialer_entry_id) WHERE dialer_entry_id IS NOT NULL;
 CREATE TRIGGER dialer_entries_touch BEFORE UPDATE ON dialer_entries FOR EACH ROW EXECUTE FUNCTION app.touch_updated_at();
 
--- Running campaigns of every tenant, for the pacing job (it then works inside each tenant).
+-- Campaigns the pacing job looks at, in every tenant: running ones, and paused or finished ones with a call still out or
+-- a contact still held (their results are recorded all the same). The job then works inside each tenant and places new
+-- calls only for running campaigns of tenants whose dialer is on.
 CREATE FUNCTION app.running_dialer_campaigns() RETURNS TABLE (tenant_id uuid, campaign_id uuid)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
   SELECT c.tenant_id, c.id FROM dialer_campaigns c JOIN tenants t ON t.id = c.tenant_id
-  WHERE c.status = 'running' AND t.status IN ('trial', 'active') ORDER BY c.started_at, c.id
+  WHERE t.status IN ('trial', 'active')
+    AND (c.status = 'running' OR EXISTS (SELECT 1 FROM dialer_entries e WHERE e.campaign_id = c.id AND e.status IN ('reserved', 'calling')))
+  ORDER BY c.started_at, c.id
 $$;
 REVOKE ALL ON FUNCTION app.running_dialer_campaigns() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION app.running_dialer_campaigns() TO flexa_app;

@@ -32,8 +32,10 @@ type Entry = {
 type Outcome = 'answered' | 'busy' | 'no_answer' | 'failed' | 'canceled';
 /** How long a preview reservation holds a contact for one agent. */
 const RESERVATION = '10 minutes';
-/** A call that never appeared (the PBX did not answer the command) counts as failed after this long. */
+/** A call that never appeared, or that kept ringing without any further event from the PBX, counts as failed after
+ *  this long; an answered call whose end never came counts as answered after `STALE_TALK` (B158). */
 const LOST_CALL = '15 minutes';
+const STALE_TALK = '4 hours';
 const MAX_ENTRIES = 50_000;
 const iso = (v: string | null): string | null => (v ? new Date(v).toISOString() : null);
 
@@ -318,8 +320,13 @@ export class DialerCampaignsService {
   /** Checks, then calls `e` for `agent` (AC-G8-3): do-not-call and withdrawn consent leave the contact out for good;
    *  outside calling hours it waits. Nothing that fails a check reaches the PBX. */
   private async place(ctx: { tenantId: string; userId: string | null; segments: readonly ('b2b' | 'b2c')[] }, timezone: string, c: Campaign, e: Entry, agent: string)
-    : Promise<{ refused: { code: 'DNC_LISTED' | 'CONSENT_REQUIRED' | 'OUTSIDE_CALLING_HOURS' | 'NO_EXTENSION'; reason: string } | null }> {
+    : Promise<{ refused: { code: 'DNC_LISTED' | 'CONSENT_REQUIRED' | 'OUTSIDE_CALLING_HOURS' | 'NO_EXTENSION' | 'ENTRY_NOT_RESERVED'; reason: string } | null }> {
     const prep = await this.db.withTenant(ctx, async (tx) => {
+      // The row stays locked until the call is marked out: a second click or tick for the same contact waits here and
+      // then finds it no longer held, so it never reaches the PBX twice.
+      const [held] = (await tx.execute<{ ok: boolean }>(sql`
+        SELECT status = 'reserved' AND reserved_by = ${agent} AS ok FROM dialer_entries WHERE id = ${e.id} FOR UPDATE`)).rows;
+      if (!held?.ok) return { refused: { code: 'ENTRY_NOT_RESERVED' as const, reason: 'not_reserved' } };
       const skip = async (reason: 'dnc' | 'no_consent') => {
         await tx.execute(sql`UPDATE dialer_entries SET status = 'skipped', skip_reason = ${reason}, reserved_by = NULL, reserved_until = NULL WHERE id = ${e.id}`);
         await audit(tx, c.tenant_id, { action: 'dialer.entry_skipped', actorType: agent === ctx.userId ? 'user' : 'system', actorId: ctx.userId, targetType: 'contact', targetId: e.contact_id, details: { campaignId: c.id, reason } });
@@ -390,6 +397,7 @@ export class DialerCampaignsService {
   }
 
   // ------------------------------------------------------------------ the pacing job (every minute)
+  /** Campaigns with something to record, and running ones (see app.running_dialer_campaigns). */
   async tick(): Promise<{ settled: number; placed: number }> {
     const running = await this.db.withAnonymous(async (tx) => (await tx.execute<{ tenant_id: string; campaign_id: string }>(sql`SELECT tenant_id, campaign_id FROM app.running_dialer_campaigns()`)).rows);
     const out = { settled: 0, placed: 0 };
@@ -405,29 +413,39 @@ export class DialerCampaignsService {
     return out;
   }
 
-  /** One campaign: record ended calls, free lapsed reservations, call for ready agents (progressive), finish. */
+  /** One campaign: record ended (or stalled) calls, free lapsed reservations, and, for a running progressive campaign
+   *  of a tenant whose dialer is on, call for ready agents; finish when nothing is left. */
   async tickCampaign(tenantId: string, campaignId: string): Promise<{ settled: number; placed: number }> {
     const ctx = { tenantId, userId: null, segments: SYSTEM_SEGMENTS };
-    const { c, tz, settled } = await this.db.withTenant(ctx, async (tx) => {
+    const { c, tz, settled, dialing } = await this.db.withTenant(ctx, async (tx) => {
       const [c] = await this.rows(tx, sql`c.id = ${campaignId}`);
-      const [tenant] = (await tx.execute<{ timezone: string }>(sql`SELECT timezone FROM tenants`)).rows;
-      if (!c || !tenant) return { c: null, tz: 'UTC', settled: 0 };
-      const ended = (await tx.execute<Entry & { answered: boolean; cause: string | null; lost: boolean }>(sql`
+      const [tenant] = (await tx.execute<{ timezone: string; on: boolean }>(sql`
+        SELECT timezone, (SELECT count(*) FROM tenant_modules m WHERE m.enabled AND m.module_id IN ('dialer', 'call_center')) = 2 AS on FROM tenants`)).rows;
+      if (!c || !tenant) return { c: null, tz: 'UTC', settled: 0, dialing: false };
+      // Ended calls; calls the PBX never reported again (no row, or ringing past LOST_CALL) fail; an answered call whose
+      // end never came counts as answered after STALE_TALK.
+      const ended = (await tx.execute<Entry & { answered: boolean; cause: string | null; stalled: boolean }>(sql`
         SELECT e.id, e.campaign_id, e.contact_id, e.phone, e.segment, e.status, e.attempts, e.reserved_by, e.reserved_until, e.call_id, e.last_outcome,
-          k.answered_at IS NOT NULL AS answered, k.cause, k.id IS NULL AS lost
+          k.answered_at IS NOT NULL AS answered, k.cause, k.status IS DISTINCT FROM 'ended' AS stalled
         FROM dialer_entries e LEFT JOIN calls k ON k.id = e.call_id
-        WHERE e.campaign_id = ${c.id} AND e.status = 'calling' AND (k.status = 'ended' OR (k.id IS NULL AND e.updated_at < now() - ${LOST_CALL}::interval))
+        WHERE e.campaign_id = ${c.id} AND e.status = 'calling' AND (
+          k.status = 'ended'
+          OR (k.id IS NULL AND e.updated_at < now() - ${LOST_CALL}::interval)
+          OR (k.answered_at IS NULL AND COALESCE(k.ringing_at, k.created_at) < now() - ${LOST_CALL}::interval)
+          OR (k.answered_at IS NOT NULL AND k.updated_at < now() - ${STALE_TALK}::interval))
         FOR UPDATE OF e SKIP LOCKED`)).rows;
       for (const x of ended) {
-        const outcome: Outcome = x.answered ? 'answered' : x.lost ? 'failed' : x.cause === 'busy' ? 'busy' : x.cause === 'failed' ? 'failed' : x.cause === 'canceled' ? 'canceled' : 'no_answer';
+        const outcome: Outcome = x.answered ? 'answered' : x.stalled ? 'failed' : x.cause === 'busy' ? 'busy' : x.cause === 'failed' ? 'failed' : x.cause === 'canceled' ? 'canceled' : 'no_answer';
         await this.settle(tx, c, x, outcome);
       }
       await tx.execute(sql`UPDATE dialer_entries SET status = 'pending', reserved_by = NULL, reserved_until = NULL WHERE campaign_id = ${c.id} AND status = 'reserved' AND reserved_until < now()`);
-      return { c, tz: tenant.timezone, settled: ended.length };
+      return { c, tz: tenant.timezone, settled: ended.length, dialing: c.status === 'running' && tenant.on };
     });
     if (!c) return { settled, placed: 0 };
     let placed = 0;
-    if (c.mode === 'progressive') {
+    // New calls only for a running campaign while the dialer and the call center are on; results above are recorded
+    // whatever the campaign's state.
+    if (dialing && c.mode === 'progressive') {
       // Ready agents with no live call and nothing out from this campaign: one call each.
       const free = await this.db.withTenant(ctx, async (tx) => (await tx.execute<{ user_id: string }>(sql`
         SELECT s.user_id FROM agent_states s JOIN memberships m ON m.user_id = s.user_id AND m.status = 'active'

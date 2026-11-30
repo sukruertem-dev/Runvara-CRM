@@ -138,17 +138,23 @@ describe('dialer campaigns (CC-15, AC-G8-3)', () => {
       await allDay(w);
       const again = await nextEntry();
       expect(again?.id).toBe(third?.id);
-      const dialled = ok(await w.agent.c.post(`${D}/entries/${String(again?.id)}/dial`));
-      expect(dialled).toMatchObject({ status: 'calling', attempts: 1 });
+      // Two clicks at once: one call goes out, the other finds the contact no longer held.
+      const both = await Promise.all([w.agent.c.post(`${D}/entries/${String(again?.id)}/dial`), w.agent.c.post(`${D}/entries/${String(again?.id)}/dial`)]);
+      expect(both.map((r) => r.status).sort()).toEqual([200, 409]);
+      expect(both.find((r) => r.status === 409)?.body.code).toBe('ENTRY_NOT_RESERVED');
+      expect(both.find((r) => r.status === 200)?.body).toMatchObject({ status: 'calling', attempts: 1 });
       expect(originated(w)).toBe(sent + 1);
       const call1 = (await entryOf(camp.id, String(who(third)?.id))).call;
       expect(await sql(`SELECT source, related_id::text AS rel, agent_user_id::text AS agent FROM calls WHERE id = $1`, [call1])).toEqual([{ source: 'dialer', rel: who(third)?.id, agent: w.agent.userId }]);
 
-      // No answer → again after the rule's minute; at the limit (2) it fails; the campaign then finishes.
+      // Paused meanwhile: the call that was out is still recorded (the job looks at it), nothing new is called.
       const pace = h.app.get(DialerCampaignsService);
+      ok(await w.mgr.c.post(`${D}/campaigns/${String(camp.id)}/pause`));
       await endCall(call1, false);
-      await pace.tickCampaign(w.tenantId, String(camp.id));
+      await pace.tick();
+      // No answer → again after the rule's minute; at the limit (2) it fails; the campaign then finishes.
       expect(await entryOf(camp.id, String(who(third)?.id))).toMatchObject({ status: 'pending', attempts: 1, last_outcome: 'no_answer' });
+      ok(await w.mgr.c.post(`${D}/campaigns/${String(camp.id)}/start`));
       expect(await nextEntry()).toBeNull();
       await sql(`UPDATE dialer_entries SET next_at = now() WHERE campaign_id = $1`, [camp.id]);
       const retry = await nextEntry();
@@ -206,6 +212,32 @@ describe('dialer campaigns (CC-15, AC-G8-3)', () => {
       expect(await entryOf(camp.id, other.id)).toMatchObject({ status: 'skipped', skip_reason: 'dnc' });
       const final = ok(await w.c.get(`${D}/campaigns/${String(camp.id)}`));
       expect(final).toMatchObject({ status: 'finished', stats: { done: 1, answered: 1, contactRate: 100 } });
+    } finally {
+      await w.sim.close();
+    }
+  });
+
+  it('nothing is called while the dialer is off; a call the PBX never reports again is recovered as failed', async () => {
+    const w = await setup();
+    try {
+      await allDay(w);
+      const k = await customer(w, 'Kaan');
+      const list = ok(await w.c.post(`${D}/lists`, { name: 'Tek kişi', segment: 'b2c', tags: ['kampanya'], teamId: w.team }), 201);
+      const camp = ok(await w.c.post(`${D}/campaigns`, { name: 'Kapalı modül', listId: list.id, mode: 'progressive', agentIds: [w.agent.userId], maxAttempts: 2, retry: { busy: 1, noAnswer: 1, failed: 1 } }), 201);
+      ok(await w.c.post(`${D}/campaigns/${String(camp.id)}/start`));
+      ok(await w.agent.c.req('PUT', '/v1/me/agent-state', { state: 'ready' }));
+      const pace = h.app.get(DialerCampaignsService);
+      ok(await w.c.post('/v1/modules/dialer/disable'));
+      expect((await pace.tickCampaign(w.tenantId, String(camp.id))).placed).toBe(0);
+      expect(originated(w)).toBe(0);
+      ok(await w.c.post('/v1/modules/dialer/enable'));
+      expect((await pace.tickCampaign(w.tenantId, String(camp.id))).placed).toBe(1);
+      // The PBX took the command but never sent an event: still ringing after 15 minutes → a failed attempt.
+      const out = await entryOf(camp.id, k.id);
+      expect(out).toMatchObject({ status: 'calling', attempts: 1 });
+      await sql(`UPDATE calls SET ringing_at = now() - interval '20 minutes', created_at = now() - interval '20 minutes' WHERE id = $1`, [out.call]);
+      expect((await pace.tickCampaign(w.tenantId, String(camp.id))).settled).toBe(1);
+      expect(await entryOf(camp.id, k.id)).toMatchObject({ status: 'pending', attempts: 1, last_outcome: 'failed' });
     } finally {
       await w.sim.close();
     }
