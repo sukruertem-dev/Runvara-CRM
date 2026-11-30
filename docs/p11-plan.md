@@ -352,3 +352,78 @@ Kapsam: MGR-02, MGR-03, MGR-08, CC-14, TRK-06; G8 "Yönetici cockpit API'leri", 
 | Wallboard metrikleri santral verisiyle ve çağrı raporuyla tutarlı (mutabakat dahil) | `wallboard.int.test.ts` |
 | Liderlik tablosu tenant ayarıyla açılıp kapanıyor (TRK-06) | `manager.int.test.ts` |
 | Ekranlar | `manager.spec.ts` |
+
+# P11d — dialer kampanyaları ve kalite (QA)
+
+Kapsam: CC-15, CC-17; G8 "Dialer (`dialer` modülü)" ve "Kalite (QA, `call_qa` modülü)"; kabul "Dialer, rıza/DNC/saat kurallarını ihlal eden arama yapmıyor". Arama listeleri, DNC ve arama saatleri (P10) yeniden yapılmaz; kampanya onların üstüne kurulur. Kestirimli dialer (CC-16, C) ve konuşma metni (CC-20, C) kapsam dışıdır.
+
+## 24. Yetki
+- **Kampanya yönetimi:** `dialer.campaign.manage` (A34). Admin her kampanyayı, Yönetici kendi ekibinin kampanyasını yönetir. Kampanyanın listesi de çağıranın yönetebildiği bir liste olmalıdır.
+- **Kampanyada arama:** kampanyaya atanmış temsilci `call_center.call.place` (A29) ile arar. Atanmamış kişi kampanyayı görmez (404).
+- **Kalite:** `call_qa.evaluation.manage` / `call_qa.evaluation.read` (A35).
+  - Admin hepsini, Yönetici ekibinin çağrılarını değerlendirir.
+  - Çağrı temsilcisi kendi sonuçlarını okur, onaylar ve yanıt yazar.
+  - Analist hepsini okur.
+  - Formları kapsamı tümü olan yönetir (Admin).
+- **Katalog temizliği** (B156): matriste hiçbir role verilmeyen `dialer.campaign.run`, `dialer.dnc.manage` ve `call_qa.form.manage` kaldırılır. DNC yönetimi P10'daki telefoni ayarındadır.
+
+## 25. Kampanya (CC-15)
+- **Tanım:** `dialer_campaigns`: ad, liste, kip (`preview` | `progressive`), temsilciler, en çok deneme (1–10), yeniden deneme kuralı ve durum (`draft`, `running`, `paused`, `finished`).
+  - Yeniden deneme kuralı sonuca göre dakika cinsindendir: meşgul, cevapsız, başarısız. Varsayılan tenant ayarı `dialer.retry_rules`'tan gelir; kampanya kendi değerini taşıyabilir.
+- **Başlatma:** listenin aranabilir kişileri (telefonu olan, DNC'de olmayan, B2C'de telefon rızası olan) `dialer_entries` satırlarına yazılır, en çok 50 000.
+  - Aynı kampanya ikinci kez başlatılırsa yeni kişiler eklenir; var olanlara dokunulmaz.
+- **Önizlemeli kip:** temsilci "Sıradaki" der ve bir kişi ona ayrılır (`FOR UPDATE SKIP LOCKED`, 10 dakikalık rezervasyon).
+  - Kişinin özeti, açık işleri ve son aramaları görünür.
+  - Temsilci "Ara" ya da "Atla" der.
+- **İlerlemeli kip:** dakikalık iş, kampanyanın hazır (`ready`) ve görüşmede olmayan her temsilcisi için sıradaki kişiyi otomatik arar. Temsilci başına aynı anda en çok bir çağrı olur (tahminli fazla arama yoktur).
+- **Arama anı denetimi** (AC-G8-3), her aramadan hemen önce, iki kipte de:
+  - DNC: numara DNC listesindeyse kişi kalıcı olarak atlanır (`dnc`).
+  - Rıza: B2C kişide telefon rızası geri alınmışsa kalıcı olarak atlanır (`no_consent`).
+  - Arama saatleri: tenant saat diliminde arama saati dışındaysa arama yapılmaz, kişi beklemede kalır. Kişiye özel saat dilimi kayıtta yoktur (B157).
+  - Denetimden geçemeyen arama santrale hiç gitmez. Atlama nedeni satıra ve denetim kaydına yazılır.
+- **Sonuç:** dakikalık iş, biten çağrının sonucunu satıra işler.
+  - Cevaplanan → `done`.
+  - Meşgul, cevapsız ya da başarısız: deneme sınırı dolmadıysa kurala göre yeniden zamanlanır, dolduysa `failed` olur.
+  - Rezervasyonu dolup aranmayan satır kuyruğa geri döner.
+  - Liste bitince kampanya `finished` olur; `dialer.campaign.finished` olayı yayınlanır.
+- **Çağrı kaydı:** kampanya çağrısı mevcut çağrı satırıdır: kaynak `dialer`, ilgili kişi, kampanya ve satır kimliği. Wrap-up ve sonuç kodu olağan akışla yazılır; çağrı raporları kampanya çağrılarını da sayar.
+- **Kampanya raporu:**
+  - kişi sayıları: toplam, bekleyen, arandı, tamamlandı, başarısız;
+  - atlananlar nedene göre;
+  - deneme sayısı, iletişim oranı (cevaplanan / biten);
+  - temsilci başına tamamlanan.
+
+## 26. Kalite (CC-17)
+- **Formlar** (`qa_forms`):
+  - Ölçütler bölümlere ayrılır. Ölçüt alanları: anahtar, ad, ağırlık, tür (`scale` 0–N ya da `yes_no`), kritik bayrağı.
+  - Form değişince yeni sürüm olur; değerlendirme sürümüne bağlı kalır.
+- **Örnekleme:** `POST /v1/qa/samples` `{ formId, agentIds?, from, until, perAgent, minTalkSec }`.
+  - Kapsamdaki temsilcilerin cevaplanmış ve bitmiş, henüz değerlendirilmemiş çağrılarından temsilci başına rastgele N çağrı seçilir.
+  - Seçilen çağrılar örnekleyene atanmış `pending` değerlendirmeler olur.
+- **Puanlama:**
+  - Puan = Σ(ağırlık × puan / en yüksek) / Σ ağırlık × 100.
+  - Kritik bir ölçüt "hayır" ya da 0 alırsa toplam 0 olur.
+  - Durum: `pending` → `completed` → `acknowledged`.
+- **Koçluk notu:** zengin metin; bahsetme (mention) ile kişi anılır.
+  - Anılan kişiye, değerlendirmeyi görebiliyorsa bildirim gider (değerlendirilen temsilci ya da kapsamı onu kapsayan kişi). Göremiyorsa anma reddedilir (422).
+  - Bildirim değerlendirmeye bağlantı verir. Erişim her okumada yeniden denetlenir.
+- **Temsilci geri bildirimi:** temsilci tamamlanmış değerlendirmesini görür, onaylar ve bir yanıt yazar (`acknowledged`). Yanıt değerlendirene bildirilir.
+- **Özet:** temsilci başına değerlendirme sayısı, ortalama puan, kritik hata sayısı (`GET /v1/qa/summary`).
+
+## 27. Ekranlar
+- **`/dialer`:**
+  - Listeler (mevcut).
+  - Kampanyalar: oluştur, başlat, duraklat, bitir; ilerleme ve rapor.
+  - "Kampanyalarım": temsilcinin önizleme ekranı (sıradaki kişi, ara, atla).
+- **`/qa`:**
+  - Değerlendirmeler: bekleyen, tamamlanan, benim sonuçlarım.
+  - Değerlendirme ekranı: çağrı özeti, kayıt dinleme bağlantısı (A30 kurallarıyla), ölçütler, koçluk notu.
+  - Formlar (Admin), örnekleme, özet.
+
+## 28. Kabul (P11d)
+| Kriter | Kanıt |
+|---|---|
+| Dialer rıza, DNC ve arama saati kurallarını ihlal eden arama yapmıyor (AC-G8-3) | `dialer.int.test.ts` |
+| Önizlemeli ve ilerlemeli kip; deneme sınırı ve yeniden deneme kuralı (CC-15) | `dialer.int.test.ts` |
+| QA formu, örnekleme, puanlama, koçluk notu (mention) ve temsilci geri bildirimi; kapsam (CC-17) | `qa.int.test.ts` |
+| Ekranlar | `dialer-qa.spec.ts` |
