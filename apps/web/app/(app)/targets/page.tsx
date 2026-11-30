@@ -89,13 +89,15 @@ function TargetCard({ x, onEdit, onRemove }: { x: Target; onEdit: () => void; on
 }
 
 /** First days of the current and next months or quarters. */
-function periodStarts(period: 'month' | 'quarter'): string[] {
-  const now = new Date();
+/** The current and next three periods, counted in the workspace's time zone (the server decides which target runs
+ *  by its own day there; the device's zone would pick last month for a few hours around midnight). */
+function periodStarts(period: 'month' | 'quarter', timeZone: string | undefined): string[] {
+  const [y = 1970, m = 1] = new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', ...(timeZone ? { timeZone } : {}) }).format(new Date()).split('-').map(Number);
   const step = period === 'month' ? 1 : 3;
-  const first = period === 'month' ? now.getMonth() : Math.floor(now.getMonth() / 3) * 3;
+  const first = period === 'month' ? m - 1 : Math.floor((m - 1) / 3) * 3;
   return [0, 1, 2, 3].map((i) => {
-    const d = new Date(now.getFullYear(), first + i * step, 1);
-    return `${String(d.getFullYear())}-${String(d.getMonth() + 1).padStart(2, '0')}-01`;
+    const d = new Date(Date.UTC(y, first + i * step, 1));
+    return `${String(d.getUTCFullYear())}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-01`;
   });
 }
 
@@ -112,7 +114,7 @@ function CreateDialog({ onClose }: { onClose: () => void }) {
   const [teamId, setTeamId] = useState<string | undefined>(undefined);
   const [segment, setSegment] = useState<string>(ALL);
   const [period, setPeriod] = useState<'month' | 'quarter'>('month');
-  const [start, setStart] = useState(periodStarts('month')[0] ?? '');
+  const [start, setStart] = useState(periodStarts('month', tenant?.timezone)[0] ?? '');
   const [metric, setMetric] = useState<Metric>('won_amount');
   const [value, setValue] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -151,9 +153,9 @@ function CreateDialog({ onClose }: { onClose: () => void }) {
               <Select value={segment} onValueChange={setSegment} options={[...(type === 'segment' ? [] : [{ value: ALL, label: t('plist.allSegments') }]), ...(nav?.segments ?? []).map((s) => ({ value: s, label: t(`shell.segment.${s}`) }))]} />
             </Field>
             <Field label={t('tgt.period')}>
-              <Select value={period} onValueChange={(v) => { const p = v as 'month' | 'quarter'; setPeriod(p); setStart(periodStarts(p)[0] ?? ''); }} options={(['month', 'quarter'] as const).map((x) => ({ value: x, label: t(`tgt.period.${x}`) }))} />
+              <Select value={period} onValueChange={(v) => { const p = v as 'month' | 'quarter'; setPeriod(p); setStart(periodStarts(p, tenant?.timezone)[0] ?? ''); }} options={(['month', 'quarter'] as const).map((x) => ({ value: x, label: t(`tgt.period.${x}`) }))} />
             </Field>
-            <Field label={t('plist.validFrom')}><Select value={start} onValueChange={setStart} options={periodStarts(period).map((d) => ({ value: d, label: formatDate(d) }))} /></Field>
+            <Field label={t('plist.validFrom')}><Select value={start} onValueChange={setStart} options={periodStarts(period, tenant?.timezone).map((d) => ({ value: d, label: formatDate(d) }))} /></Field>
             <Field label={t('tgt.metric')}><Select value={metric} onValueChange={(v) => { setMetric(v as Metric); }} options={metrics.map((m) => ({ value: m, label: t(`tgt.metric.${m}`) }))} /></Field>
             <Field label={metric === 'won_amount' ? `${t('tgt.value')} (${tenant?.currency ?? 'TRY'})` : t('tgt.value')}><Input inputMode="decimal" value={value} onChange={(e) => { setValue(e.target.value); }} required /></Field>
           </div>
