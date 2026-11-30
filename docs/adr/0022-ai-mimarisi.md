@@ -1,9 +1,9 @@
 # ADR-0022: AI asistan mimarisi (çerçeve; model seçimi G11'de)
 
-- Durum: Önerildi (çerçeve) · Tarih: 2026-11-20 · Kapsam: G11–G13 · Gereksinimler: AIP-*, AIG-*, 11.2.3
+- Durum: Kabul edildi (P12a, 2026-11-30) · Tarih: 2026-11-20 · Kapsam: G11–G13 · Gereksinimler: AIP-*, AIG-*, 11.2.3
 
 ## Karar (bu fazda bağlayıcı olanlar)
-1. **Model seçilmedi.** Kaynak açıkça G11 başında güncel araştırma ister. G11'de `docs/adr/0023-ai-model-secimi.md` yazılır (lisans, Türkçe eval, bağlam, donanım, tarihli kaynaklar).
+1. **Model seçimi ayrı ADR'dedir:** ADR-0025 (G11 başında güncel araştırma; lisans, Türkçe, bağlam, donanım, tarihli kaynaklar). 0023 numarası başka bir karara verildiği için seçim, dizinde ayrılmış 0025 numarasıyla yazıldı.
 2. **LLM Gateway** (`packages/ai-gateway`): `complete(req)` / `stream(req)` iç arayüzü, OpenAI uyumlu adaptör (Ollama, vLLM, llama.cpp sunucusu, BYO uç nokta), isteğe bağlı dış sağlayıcı adaptörü **varsayılan kapalı**. Zaman aşımı, retry, devre kesici, token bütçesi, tenant kotası gateway'de.
 3. **Hat:** yetki motoru → deterministik veri toplayıcı (RQL + rapor motoru; araçlar salt okuma) → temizleyici (FLS, PII maskeleme, `<data>` bloğu, bütçe) → gateway → doğrulayıcı (sayı eşleşmesi, kaynak kimliği, yasaklı içerik) → çıktı. Model DB'ye ve araçlara **yazma** erişimi olmadan çalışır.
 4. **Sayılar:** model çıktısı metrikleri yalnızca `{{metric:key}}` yer tutucularıyla referans verir; değerler motor çıktısından sunucuda yerleştirilir. Doğrulayıcı serbest sayısal ifadeyi motor değerleriyle karşılaştırır; uyuşmazlık → anlatı reddedilir, fallback.
@@ -11,3 +11,10 @@
 6. **Önbellek anahtarı:** `tenant + user + authzHash + tür + dönem + parametre hash + model sürümü`. `authzHash` = AuthzContext'in kanonik özeti (sürüm numaraları dahil).
 7. **Dağıtım:** Compose `ai` profili (CPU: Ollama; GPU: vLLM) — G11'de ölçüm (`docs/ai/sizing.md`).
 8. **Kill switch:** platform (`platform_flags.ai_enabled`) ve tenant (`ai_tenant_settings.enabled`) bayrakları her istek/iş başında okunur (Redis 5 sn önbellek; değişimde silme).
+
+## P12a'da uygulama (2026-11-30)
+- **Tenant ayarları:** `ai_tenant_settings` tablosu yerine yapılandırma kayıt defterinde tek anahtar: `ai_assistant.settings` (ADR-0011). Sürümlü ve denetimli; varsayılan değeri kapalı. Kill switch (`POST /v1/ai/kill-switch`) bu anahtara yazar.
+- **Bayraklar:** platform (`platform_flags.ai_enabled`) ve tenant anahtarı her istekte veritabanından okunur. Önbellek yoktur; durdurma anında etki eder.
+- **Önbellek anahtarı:** maddedeki alanlara veri paketinin kendisi de eklendi. Veri değişince eski anlatı dönmez.
+- **Hata ayıklama kaydı** (`ai_debug_captures`): varsayılan kapalı olduğu için P12a'da kurulmadı. İhtiyaç olursa aynı kurallarla eklenir: Admin onayı, maskeleme, 72 saat.
+- **Model seçimi:** ADR-0025. **Gateway:** `packages/ai-gateway`. **Hat:** `apps/api/src/modules/ai`.
