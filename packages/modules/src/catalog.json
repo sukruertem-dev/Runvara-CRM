@@ -102,6 +102,10 @@
           "labelKey": "permission.dashboards.customize"
         },
         {
+          "key": "manager.cockpit.view",
+          "labelKey": "permission.manager.cockpit.view"
+        },
+        {
           "key": "audit.read",
           "labelKey": "permission.audit.read"
         },
@@ -213,7 +217,8 @@
           "/v1/delegations",
           "/v1/access-requests",
           "/v1/approvals",
-          "/v1/authz"
+          "/v1/authz",
+          "/v1/manager"
         ]
       },
       "menu": [
@@ -233,6 +238,15 @@
           "icon": "stamp",
           "requires": [
             "sales_b2b.quote.create"
+          ]
+        },
+        {
+          "id": "manager",
+          "labelKey": "module.core.menu.manager",
+          "path": "/manager",
+          "icon": "gauge",
+          "requires": [
+            "manager.cockpit.view"
           ]
         }
       ],
@@ -717,10 +731,6 @@
           "labelKey": "permission.sales_tracking.target.read"
         },
         {
-          "key": "sales_tracking.manager_cockpit.view",
-          "labelKey": "permission.sales_tracking.manager_cockpit.view"
-        },
-        {
           "key": "sales_tracking.approvals.inbox",
           "labelKey": "permission.sales_tracking.approvals.inbox"
         }
@@ -729,7 +739,7 @@
       "routes": {
         "apiPrefixes": [
           "/v1/targets",
-          "/v1/manager"
+          "/v1/leaderboard"
         ]
       },
       "menu": [
@@ -740,15 +750,6 @@
           "icon": "target",
           "requires": [
             "sales_tracking.target.read"
-          ]
-        },
-        {
-          "id": "manager",
-          "labelKey": "module.sales_tracking.menu.manager",
-          "path": "/manager",
-          "icon": "gauge",
-          "requires": [
-            "sales_tracking.manager_cockpit.view"
           ]
         }
       ],
@@ -917,7 +918,8 @@
         "call_center.dispositions",
         "call_center.recording_policy",
         "call_center.calling_hours",
-        "call_center.monitoring_policy"
+        "call_center.monitoring_policy",
+        "call_center.service_level"
       ],
       "planEntitlement": {
         "includedIn": [

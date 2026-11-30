@@ -79,6 +79,11 @@ import { RecordImportService } from './modules/transfer/record-import.service';
 import { UserPrivacyService } from './modules/privacy/user-privacy.service';
 import { UserPrivacyController } from './modules/privacy/user-privacy.controller';
 import { ReportsController } from './modules/reports/reports.controller';
+import { TeamActivityService } from './modules/manager/activity.service';
+import { ManagerBoardService } from './modules/manager/board.service';
+import { LeaderboardService } from './modules/manager/leaderboard.service';
+import { LeaderboardController, ManagerController } from './modules/manager/manager.controller';
+import { ReassignService } from './modules/manager/reassign.service';
 import { ReportExportService } from './modules/reports/report-export';
 import { ReportReadModel } from './modules/reports/read-model';
 import { ReportsService } from './modules/reports/reports.service';
@@ -122,7 +127,7 @@ export class AppModule {
         // Operation routes first: Fastify matches static segments before parameters either way, but keep it explicit.
         CrmOperationsController, AccountsController, ContactsController, LeadsController, OpportunitiesController, CasesController, NotesController,
         AccessAdminController, ...SHARES_CONTROLLERS,
-        GovernanceController, RecordItemsController, ...RECORD_EXTRAS_CONTROLLERS, AutomationController, IntegrationsController, BundleController, UsageController, OperatorController, SupportAccessController, PrivacyController, CatalogController, ApprovalsController, QuotesController, B2bController, ForecastController, CustomersController, OrdersController, CampaignsController, TelephonyController, TelephonyWebhookController, CallsController, CallCenterController, RecordingAudioController, DataServiceController, DataServiceClientsController, DialerListsController, SearchController, ExportsController, ImportsController, UserPrivacyController, ReportsController],
+        GovernanceController, RecordItemsController, ...RECORD_EXTRAS_CONTROLLERS, AutomationController, IntegrationsController, BundleController, UsageController, OperatorController, SupportAccessController, PrivacyController, CatalogController, ApprovalsController, QuotesController, B2bController, ForecastController, CustomersController, OrdersController, CampaignsController, TelephonyController, TelephonyWebhookController, CallsController, CallCenterController, RecordingAudioController, DataServiceController, DataServiceClientsController, DialerListsController, SearchController, ExportsController, ImportsController, UserPrivacyController, ReportsController, ManagerController, LeaderboardController],
       providers: [
         { provide: ENV, useValue: deps.env },
         { provide: DB, useValue: deps.db },
@@ -171,6 +176,10 @@ export class AppModule {
         ReportReadModel,
         ReportsService,
         SavedReportsService,
+        ManagerBoardService,
+        ReassignService,
+        TeamActivityService,
+        LeaderboardService,
         ReportExportService,
         ReportSummaryService,
         PricingService,

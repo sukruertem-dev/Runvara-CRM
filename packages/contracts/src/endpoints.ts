@@ -20,6 +20,7 @@ import * as DS from './dataservice';
 import * as SR from './search';
 import * as TR from './transfer';
 import * as RP from './reports';
+import * as MG from './manager';
 
 export type HttpMethod = 'get' | 'post' | 'put' | 'patch' | 'delete';
 export type AuthMode = 'none' | 'access' | 'tenant' | 'refresh_cookie';
@@ -502,6 +503,14 @@ export const ENDPOINTS: readonly EndpointSpec[] = [
   { method: 'get', path: '/v1/reports/saved/{id}/deliveries', summary: 'What the schedule sent to whom, and who was skipped and why', tag: 'reports', auth: 'tenant', responses: { 200: RP.ReportDeliveryListResponse }, errors: [401, 403, 404] },
   { method: 'get', path: '/v1/me/data-export', summary: 'The caller’s personal data in this workspace (KVKK/GDPR access right), audited', tag: 'me', auth: 'tenant', responses: { 200: TR.UserDataExport }, errors: [401] },
   { method: 'post', path: '/v1/users/{id}/erase', summary: 'Erase a member: owned records to another member, membership suspended, personal data anonymized when in no other workspace', tag: 'users', auth: 'tenant', body: TR.UserErase, responses: { 200: TR.UserEraseResult }, errors: [400, 401, 403, 404, 409] },
+  { method: 'get', path: '/v1/manager/board', summary: 'The team board: per person tasks, pipeline, orders, calls and targets in the caller’s scope (?period=)', tag: 'manager', auth: 'tenant', responses: { 200: MG.ManagerBoard }, errors: [400, 401, 403, 404, 429] },
+  { method: 'get', path: '/v1/manager/activity', summary: 'What the team did: timeline events, closed tasks and sign-ins per person, and one person’s feed (?period=&userId=&before=)', tag: 'manager', auth: 'tenant', responses: { 200: MG.TeamActivity }, errors: [400, 401, 403, 404] },
+  { method: 'get', path: '/v1/manager/reassignments/preview', summary: 'Records of a person the caller may move, by type (?from=)', tag: 'manager', auth: 'tenant', responses: { 200: MG.ReassignPreview }, errors: [400, 401, 403, 404] },
+  { method: 'post', path: '/v1/manager/reassignments', summary: 'Move a person’s records of the chosen types to another person, within the caller’s scope; audited', tag: 'manager', auth: 'tenant', body: MG.ReassignRequest, responses: { 200: MG.ReassignResult }, errors: [400, 401, 403, 404, 422] },
+  { method: 'post', path: '/v1/manager/handovers', summary: 'Hand over a leaving member: records by type, shared views and reports; optionally leave teams and queues and suspend', tag: 'manager', auth: 'tenant', body: MG.HandoverRequest, responses: { 201: MG.HandoverView }, errors: [400, 401, 403, 404, 422] },
+  { method: 'get', path: '/v1/manager/handovers', summary: 'Hand-overs done (?userId=)', tag: 'manager', auth: 'tenant', responses: { 200: MG.HandoverListResponse }, errors: [400, 401, 403, 404] },
+  { method: 'get', path: '/v1/wallboard/queues', summary: 'Queues the caller may watch: waiting now, and today’s offered, answered, abandoned, service level and ASA', tag: 'calls', auth: 'tenant', responses: { 200: MG.WallboardQueues }, errors: [401, 403, 404] },
+  { method: 'get', path: '/v1/leaderboard', summary: 'Ranking by one measure when the workspace turned the leaderboard on (?metric=&period=)', tag: 'targets', auth: 'tenant', responses: { 200: MG.Leaderboard }, errors: [400, 401, 403, 404] },
   { method: 'get', path: '/v1/dialer/lists', summary: 'Dialer lists in scope', tag: 'dialer', auth: 'tenant', responses: { 200: DS.DialerListListResponse }, errors: [401, 403, 404] },
   { method: 'post', path: '/v1/dialer/lists', summary: 'Add a dialer list', tag: 'dialer', auth: 'tenant', body: DS.DialerListCreate, responses: { 201: DS.DialerListView }, errors: [400, 401, 403, 404, 409, 422] },
   { method: 'patch', path: '/v1/dialer/lists/{id}', summary: 'Change a dialer list (If-Match)', tag: 'dialer', auth: 'tenant', body: DS.DialerListPatch, responses: { 200: DS.DialerListView }, errors: [400, 401, 403, 404, 409, 412, 422, 428] },

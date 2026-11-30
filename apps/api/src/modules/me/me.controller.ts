@@ -1,5 +1,5 @@
 import { Body, Controller, Delete, Get, HttpCode, Inject, Post, UseGuards } from '@nestjs/common';
-import { can, recordScope, type RecordAction, type RecordResource } from '@flexa/authz';
+import { can, permissionScope, recordScope, type RecordAction, type RecordResource } from '@flexa/authz';
 import { ChangePasswordRequest, TotpConfirmRequest, UI_CAPABILITIES, type z } from '@flexa/contracts';
 import { eq, schema, sql, type DbHandle } from '@flexa/db';
 import { MODULES } from '@flexa/modules';
@@ -19,6 +19,7 @@ const TASK_CAPABILITY: Partial<Record<(typeof UI_CAPABILITIES)[number], RecordAc
   'task.update': 'update',
   'task.delete': 'archive',
   'task.bulk': 'bulk',
+  'task.reassign': 'reassign',
 };
 
 /** Capabilities whose holders act by approving (a Manager's grant is `approve`, not `full`). */
@@ -26,7 +27,14 @@ const APPROVE_CAPABILITIES: ReadonlySet<string> = new Set(['sales_b2b.forecast.a
 /** Capabilities whose holders may at least ask (a request grant is enough). */
 const REQUEST_CAPABILITIES: ReadonlySet<string> = new Set(['sales_b2c.return.create']);
 /** Capabilities a read grant is enough for (the wallboard: analysts and call agents read it, A32). */
-const READ_CAPABILITIES: ReadonlySet<string> = new Set(['call_center.wallboard.view']);
+const READ_CAPABILITIES: ReadonlySet<string> = new Set(['call_center.wallboard.view', 'manager.cockpit.view', 'audit.read']);
+/** The board is a team board: held with a team or tenant scope (B152); with only one's own scope there is none. */
+const TEAM_ONLY: ReadonlySet<string> = new Set(['manager.cockpit.view']);
+const wideEnough = (t: TenantRequestContext, perm: string): boolean => {
+  if (!TEAM_ONLY.has(perm)) return true;
+  const s = permissionScope(t.authz, perm, 'read');
+  return s.kind === 'all' || (s.kind === 'scoped' && s.team);
+};
 
 const RECORD_PERMISSION = /^(core\.task|crm\.(?:account|contact|lead|opportunity|case))\.(read|create|update|archive|purge|reassign|bulk)$/;
 
@@ -35,7 +43,7 @@ const RECORD_PERMISSION = /^(core\.task|crm\.(?:account|contact|lead|opportunity
 function menuPermissionHeld(t: TenantRequestContext, perm: string): boolean {
   const m = RECORD_PERMISSION.exec(perm);
   if (m?.[1] && m[2]) return recordScope(t.authz, m[2] as RecordAction, m[1] as RecordResource).kind !== 'none';
-  return can(t.authz, perm, 'read').allow;
+  return can(t.authz, perm, 'read').allow && wideEnough(t, perm);
 }
 
 @Controller('v1/me')
@@ -80,7 +88,7 @@ export class MeController {
       capabilities: UI_CAPABILITIES.filter((cap) => {
         const taskAction = TASK_CAPABILITY[cap];
         if (taskAction) return recordScope(t.authz, taskAction, 'core.task').kind !== 'none';
-        return can(t.authz, cap, cap.endsWith('.read') || READ_CAPABILITIES.has(cap) ? 'read' : APPROVE_CAPABILITIES.has(cap) ? 'approve' : REQUEST_CAPABILITIES.has(cap) ? 'request' : 'full').allow;
+        return can(t.authz, cap, cap.endsWith('.read') || READ_CAPABILITIES.has(cap) ? 'read' : APPROVE_CAPABILITIES.has(cap) ? 'approve' : REQUEST_CAPABILITIES.has(cap) ? 'request' : 'full').allow && wideEnough(t, cap);
       }),
       support: await this.supportState(t),
       tenantStatus: t.tenant.status as 'trial' | 'active' | 'suspended' | 'pending_deletion' | 'deleted',
