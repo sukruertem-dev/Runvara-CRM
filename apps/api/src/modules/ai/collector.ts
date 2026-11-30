@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { cleanText, type Packet, type PacketMetric } from '@flexa/ai-gateway';
+import { cleanText, maskPii, type Packet, type PacketMetric } from '@flexa/ai-gateway';
 import { ReportQuery, type ReportSection, type z } from '@flexa/contracts';
 import { sql, type DbHandle } from '@flexa/db';
 import { dbCtx, type TenantRequestContext } from '../../common/request-context';
@@ -74,10 +74,11 @@ export class AiCollector {
     if (has('orders')) metrics.orders_today = { label: L.orders_today ?? '', value: num(sec('orders').count), unit: 'count' };
     if (has('calls')) metrics.calls_today = { label: L.calls_today ?? '', value: num(sec('calls').answered), unit: 'count' };
 
-    // The caller's open tasks, soonest first: only what they may read (their own work, so the predicate rarely narrows).
+    // The caller's open tasks, soonest first, attributed as the report engine does (the assignee, else the owner: the
+    // `person` dimension), so the list and the counts above describe the same tasks; and only what they may read.
     const { rows, total, name } = await this.db.withTenant(dbCtx(t), async (tx) => {
       const pred = await taskReadPredicate(tx, t);
-      const mineSql = sql`(t.assignee_user_id = ${me} OR (t.owner_type = 'user' AND t.owner_user_id = ${me})) AND t.closed_at IS NULL AND t.deleted_at IS NULL AND ${pred}`;
+      const mineSql = sql`COALESCE(t.assignee_user_id, t.owner_user_id) = ${me} AND t.closed_at IS NULL AND t.deleted_at IS NULL AND ${pred}`;
       const list = (await tx.execute<{ id: string; title: string; due_at: string | null; priority: number }>(sql`
         SELECT t.id, t.title, t.due_at, t.priority FROM tasks t JOIN statuses s ON s.tenant_id = t.tenant_id AND s.id = t.status_id
         WHERE ${mineSql} ORDER BY t.due_at NULLS LAST, t.priority DESC, t.id LIMIT ${ITEMS}`)).rows;
@@ -87,7 +88,7 @@ export class AiCollector {
     });
     const now = Date.now();
     return {
-      subject: `${name} · ${today}`,
+      subject: `${maskPii(name)} · ${today}`,
       metrics,
       items: rows.map((r) => ({
         id: `task:${r.id}`, type: 'task', recordId: r.id, title: cleanText(r.title, 140).text,

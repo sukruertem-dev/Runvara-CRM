@@ -79,7 +79,8 @@ describe('the AI hat (G11)', () => {
     expect(off).toMatchObject({ feature: 'day', fallback: 'disabled', narrative: null, aiGenerated: false });
     expect(metric(off, 'open_tasks')).toBe(3);
     expect(metric(off, 'overdue_tasks')).toBe(2);
-    // Only the caller's own records, within their rights.
+    // Only the caller's own records, within their rights, attributed like the report engine (assignee, else owner):
+    // a task the rep owns but assigned to someone else is that person's, not in the rep's list or counts.
     const titles = ((off.packet as Json).items as Json[]).map((i) => i.title);
     expect(titles).toEqual(expect.arrayContaining(['Teklifi gönder', 'Müşteriyi ara', 'Sözleşme taslağı']));
     expect(titles).not.toContain('Başkasının işi');
@@ -130,6 +131,13 @@ describe('the AI hat (G11)', () => {
     const usage = ok(await w.c.get(`${A}/usage`));
     expect((usage.totals as Json).ok).toBeGreaterThanOrEqual(2);
     expect((await w.rep.c.get(`${A}/usage`)).status).toBe(403);
+
+    // A task the rep owns but that is assigned to someone else is that person's: neither in the rep's list nor counts.
+    await sql(`UPDATE tasks SET assignee_user_id = $1 WHERE tenant_id = $2 AND title = 'Sözleşme taslağı'`, [w.other.userId, w.tenantId]);
+    const after = await preview(w.rep.c);
+    const listed = ((after.packet as Json).items as Json[]);
+    expect(listed.map((i) => i.title)).not.toContain('Sözleşme taslağı');
+    expect(metric(after, 'open_tasks')).toBe(listed.length + Number((after.packet as Json).truncated));
   });
 
   it('kill switches (workspace and platform), glossary in the prompt, model swap without code, quota', async () => {
@@ -196,5 +204,8 @@ describe('the AI hat (G11)', () => {
     expect(((view.result as Json).packet as Json).items).toEqual(expect.arrayContaining([expect.objectContaining({ title: 'Kuyruk işi' })]));
     expect((await w.other.c.get(`${A}/jobs/${String(job.id)}`)).status).toBe(404);
     expect((await w.rep.c.get(`${A}/jobs/not-a-job`)).status).toBe(404);
+    // The rights change after the job ran (a field policy here bumps the rights version): the stored result is gone.
+    await sql(`UPDATE memberships SET authz_version = authz_version + 1 WHERE user_id = $1`, [w.rep.userId]);
+    expect((await w.rep.c.get(`${A}/jobs/${String(job.id)}`)).status).toBe(404);
   });
 });

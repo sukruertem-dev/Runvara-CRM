@@ -11,7 +11,7 @@ import { ProblemError } from '../../common/problem';
 import { dbCtx, type TenantRequestContext } from '../../common/request-context';
 import { DB, ENV, REDIS } from '../../infra/tokens';
 import { fairProcessor, TenantSemaphore } from '../automation/fairness';
-import { AiService } from './ai.service';
+import { AiService, authzHash } from './ai.service';
 import { AiCollector } from './collector';
 
 // The AI job queue (AIP-07, docs/p12-plan.md §5): a person's request goes before scheduled work, a tenant cannot take
@@ -21,7 +21,8 @@ import { AiCollector } from './collector';
 export const AI_QUEUE = 'ai';
 const RESULT_SECONDS = 3600;
 type Data = { tenantId: string; userId: string; feature: 'day'; jobId: string };
-type Stored = { userId: string; status: 'queued' | 'running' | 'done' | 'failed'; result: z.output<typeof AiResult> | null; createdAt: string };
+/** `authz`: the rights fingerprint the result was computed with; a result is shown only under the same rights. */
+type Stored = { userId: string; status: 'queued' | 'running' | 'done' | 'failed'; result: z.output<typeof AiResult> | null; createdAt: string; authz?: string };
 
 @Injectable()
 export class AiAssistant {
@@ -99,6 +100,12 @@ export class AiJobsService implements OnModuleInit, OnModuleDestroy {
     const s = raw ? (JSON.parse(raw) as Stored) : null;
     // Another person's job, or another tenant's, does not exist for the caller.
     if (!s || s.userId !== t.principal.userId) throw new ProblemError('NOT_FOUND');
+    // A result computed under other rights (a role, segment, policy or rights version changed since) is not shown:
+    // what it holds may no longer be the caller's to see. They ask again.
+    if (s.result && s.authz !== authzHash(t)) {
+      await this.redis.del(this.key(t.tenant.id, id));
+      throw new ProblemError('NOT_FOUND');
+    }
     return { id, status: s.status, result: s.result, createdAt: s.createdAt };
   }
 
@@ -124,7 +131,7 @@ export class AiJobsService implements OnModuleInit, OnModuleDestroy {
       return;
     }
     const result = await this.assistant.day(t);
-    await this.update(data, { status: 'done', result });
+    await this.update(data, { status: 'done', result, authz: authzHash(t) });
   }
 
   /** Test helper: jobs still waiting or running. */

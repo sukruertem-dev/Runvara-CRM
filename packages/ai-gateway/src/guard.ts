@@ -54,7 +54,8 @@ export function cleanText(text: string, max = 280): { text: string; flagged: boo
 /** Packet as the model sees it: one data block, JSON inside, nothing that could close the block. */
 export function dataBlock(packet: Packet): string {
   const json = JSON.stringify({
-    subject: packet.subject,
+    // The subject names a person: masked at the model boundary like every other free text (AIG-03).
+    subject: maskPii(packet.subject),
     metrics: Object.fromEntries(Object.entries(packet.metrics).map(([k, m]) => [k, { label: m.label, placeholder: `{{metric:${k}}}` }])),
     items: packet.items.map((i) => ({ id: i.id, type: i.type, title: i.title, ...(i.fields ? { fields: i.fields } : {}) })),
     truncated: packet.truncated,
@@ -91,7 +92,22 @@ export function buildMessages(spec: PromptSpec, packet: Packet): { role: 'system
 export type Rejection = 'not_json' | 'bad_shape' | 'unknown_section' | 'unknown_source' | 'unknown_metric' | 'free_number' | 'forbidden' | 'empty';
 
 const PLACEHOLDER = /\{\{metric:([a-zA-Z0-9_.]+)\}\}/g;
-const DATE_OR_TIME = /\b\d{1,2}[./-]\d{1,2}(?:[./-]\d{2,4})?\b|\b\d{1,2}:\d{2}\b|\b(?:19|20)\d{2}\b/g;
+/** Only real calendar dates with a four-digit year (2026-11-30, 30.11.2026, 30/11/2026) and clock times (14:30) are
+ *  exempt from the no-number rule; anything else that looks like one (20.50, 30.11) is a quantity and is refused. */
+const ISO_DATE = /\b(\d{4})-(\d{2})-(\d{2})\b/g;
+const DMY_DATE = /\b(\d{1,2})[./](\d{1,2})[./](\d{4})\b/g;
+const CLOCK = /\b(?:[01]?\d|2[0-3]):[0-5]\d\b/g;
+const validDay = (y: string, m: string, d: string): boolean => {
+  const yy = Number(y); const mm = Number(m); const dd = Number(d);
+  if (yy < 1900 || yy > 2199 || mm < 1 || mm > 12 || dd < 1) return false;
+  return dd <= new Date(Date.UTC(yy, mm, 0)).getUTCDate();
+};
+function withoutDates(text: string): string {
+  return text
+    .replace(ISO_DATE, (all, y: string, m: string, d: string) => (validDay(y, m, d) ? ' ' : all))
+    .replace(DMY_DATE, (all, d: string, m: string, y: string) => (validDay(y, m, d) ? ' ' : all))
+    .replace(CLOCK, ' ');
+}
 const FORBIDDEN = [/https?:\/\//i, /<\/?data/i, /system prompt/i, /\{\{(?!metric:)/];
 
 /** Checks a model answer against the packet (AIG-04): shape, sections, sources, placeholders, no free numbers. */
@@ -122,7 +138,7 @@ export function validateNarrative(raw: string, packet: Packet, sections: readonl
       }
       for (const m of i.text.matchAll(PLACEHOLDER)) if (!(m[1] && m[1] in packet.metrics)) return { ok: false, reason: 'unknown_metric' };
       if (FORBIDDEN.some((re) => re.test(i.text as string))) return { ok: false, reason: 'forbidden' };
-      const plain = i.text.replace(PLACEHOLDER, '').replace(DATE_OR_TIME, '');
+      const plain = withoutDates(i.text.replace(PLACEHOLDER, ''));
       // Titles of cited records may contain digits (an order number); those are the data's, not the model's.
       const cited = sources.flatMap((src) => packet.items.filter((x) => x.id === src).map((x) => x.title));
       const rest = cited.reduce((acc, title) => acc.split(title).join(''), plain);
