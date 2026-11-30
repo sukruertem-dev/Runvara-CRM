@@ -1,4 +1,5 @@
-import { reportLabelsEn, reportLabelsTr } from '@flexa/contracts';
+// The labels file alone: the package index would pull every Zod schema into the catalogue every page loads first.
+import { reportLabelsEn, reportLabelsTr } from '@flexa/contracts/dist/report-labels';
 
 /** The report screens (P11b, docs/p11-plan.md §13). Names of data sets, measures and reports come from contracts. */
 
