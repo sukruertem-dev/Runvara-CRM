@@ -71,6 +71,21 @@ export function render(job: MailJob): RenderedMail {
       return tr
         ? make(job.vars.subject, job.vars.body.split(PARAGRAPH_BREAK), null, `${job.vars.tenantName} tarafından, e-posta iletişim izninize dayanarak gönderildi. İzninizi geri çekmek için ${job.vars.tenantName} ile iletişime geçebilirsiniz.`)
         : make(job.vars.subject, job.vars.body.split(PARAGRAPH_BREAK), null, `Sent by ${job.vars.tenantName} with your consent to e-mail. Contact ${job.vars.tenantName} to withdraw it.`);
+    case 'scheduled_report': {
+      // Built with the recipient's own rights (ADR-0028 §7): nothing here is outside what they may see.
+      const lines = job.vars.sections.flatMap((s) => [
+        s.title,
+        ...s.lines.map((l) => `• ${l}`),
+        ...(s.more > 0 ? [tr ? `ve ${String(s.more)} satır daha` : `and ${String(s.more)} more rows`] : []),
+      ]);
+      const note = job.vars.noAttachment === null ? []
+        : job.vars.noAttachment === 'not_allowed'
+          ? [tr ? 'Dışa aktarma izniniz olmadığı için dosya eklenmedi.' : 'No file is attached: you may not export reports.']
+          : [tr ? 'Rapor dışa aktarma satır sınırını aştığı için dosya eklenmedi.' : 'No file is attached: the report is over the export row limit.'];
+      return tr
+        ? make(`${job.vars.tenantName}: “${job.vars.reportName}” raporu`, [`Dönem: ${job.vars.period}`, ...lines, ...note], { label: 'Raporu aç', url: job.vars.url }, 'Bu rapor sizin yetkinizle üretildi; yalnızca görme yetkiniz olan veriler yer alır. Zamanlamayı rapordan değiştirebilirsiniz.')
+        : make(`${job.vars.tenantName}: “${job.vars.reportName}” report`, [`Period: ${job.vars.period}`, ...lines, ...note], { label: 'Open report', url: job.vars.url }, 'This report was produced with your own rights and holds only data you may see. The schedule can be changed on the report.');
+    }
     case 'quote': {
       // The sender's own words; the document is attached. No link: the customer has no account.
       const extra = job.vars.message ? job.vars.message.split(PARAGRAPH_BREAK) : [];

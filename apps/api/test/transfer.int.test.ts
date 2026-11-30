@@ -60,7 +60,11 @@ describe('exports (F7)', () => {
     expect(String(csv.headers['content-type'])).toContain('text/csv');
     expect(String(csv.headers['content-disposition'])).toMatch(/attachment; filename="contact-\d{4}-\d{2}-\d{2}\.csv"/);
     expect(csv.text.startsWith('﻿')).toBe(true);
-    const rows = parseCsv(csv.text);
+    // The export policy's watermark (P11b, MGR-07) is the first line: who exported, when; the column names follow.
+    const [mark, ...rows] = parseCsv(csv.text);
+    expect(mark?.[0]).toContain(`dışa aktaran`);
+    expect(mark?.[0]).toContain(`<${admin.email}>`);
+    expect(mark?.[0]).toContain('Gizli');
     const header = rows[0] ?? [];
     const last = header.indexOf('lastName');
     expect(last).toBeGreaterThanOrEqual(0);
@@ -70,18 +74,21 @@ describe('exports (F7)', () => {
 
     const xlsx = await raw(admin.c, 'GET', '/v1/exports/contact?format=xlsx&fields=id,firstName,lastName,contactPoints');
     expect(xlsx.status).toBe(200);
-    const sheet = readXlsx(xlsx.raw);
+    const [xmark, ...sheet] = readXlsx(xlsx.raw);
+    expect(xmark?.[0]).toContain(admin.email);
     expect(sheet[0]).toEqual(['id', 'firstName', 'lastName', 'contactPoints']);
     expect(sheet.slice(1).map((r) => r[1])).toEqual(expect.arrayContaining(['Şükrü', 'İpek', 'Ömer']));
 
     // The audit trail has each export: what, how many rows, which columns.
     await new Promise((r) => setTimeout(r, 200));
     const audits = await sql(`SELECT details FROM audit_log WHERE tenant_id = $1 AND action = 'data.exported' ORDER BY at`, [admin.tenantId]);
-    expect(audits.map((a) => (a.details as Json).rows)).toEqual([3, 3]);
+    expect(audits.map((a) => [(a.details as Json).rows, (a.details as Json).watermark])).toEqual([[3, true], [3, true]]);
     expect((audits[1]?.details as Json).format).toBe('xlsx');
 
-    // A sales rep holds no export right; an unknown list does not exist; a bad filter is a normal error.
+    // A sales rep holds no export right (the refusal is audited); an unknown list does not exist; a bad filter is a
+    // normal error.
     expect(code(await rep.c.get('/v1/exports/contact'))).toBe('FORBIDDEN');
+    expect((await sql(`SELECT details FROM audit_log WHERE tenant_id = $1 AND action = 'report.export_denied'`, [admin.tenantId])).map((a) => (a.details as Json).reason)).toEqual(['no_permission']);
     expect((await raw(admin.c, 'GET', '/v1/exports/nothing')).status).toBe(404);
     expect((await raw(admin.c, 'GET', '/v1/exports/contact?q=nope%20%3D%3D')).status).toBe(400);
   });

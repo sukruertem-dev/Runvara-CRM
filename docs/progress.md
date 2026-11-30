@@ -1,5 +1,40 @@
 # İlerleme
 
+## P11b — F7 + G8: rapor motoru · 2026-11-30 · ✅ (CI PR'da çalışacak)
+
+> `docs/p11-plan.md` §7–14, ADR-0028. P11'in ikinci adımı; sırada P11c (yönetici paneli ve wallboard), P11d (dialer ve QA).
+
+### Yapılanlar
+- **Rapor motoru** (`/v1/reports`, `reporting_advanced`):
+  - Altı veri kümesi: görevler, talepler, fırsatlar, siparişler, iadeler, çağrılar.
+  - Her sonuç kaydın okuma predicate'i ve `reports.view` kapsamıyla (kendi, ekip, tümü) süzülür; toplamlar dahil (AC-G8-1).
+  - Ölçüler toplanabilir parçalardan kurulur. Filtre RQL'dir. Tutarlar tenant para birimine işlem gününün kuruyla çevrilir (B149).
+- **Hazır raporlar:** görev ve talep, B2B, B2C, çağrı ve ortak grupta 24 rapor (B146, B147). Burndown, forecast ve gerçekleşme ile RFM özel bölümlerdir.
+- **Oluşturucu, kayıtlı ve zamanlanmış raporlar** (MGR-06):
+  - Paylaşılan rapor herkese kendi verisini gösterir.
+  - Zamanlanmış e-postada her alıcının raporu kendi bağlamıyla hesaplanır. Atlanan alıcı nedeniyle kaydedilir (AC-G8-2).
+- **Dışa aktarma politikası** (MGR-07): `reporting.export_policy` (açık/kapalı, satır sınırı, filigran).
+  - Rapor ve liste dışa aktarmaya uygulanır.
+  - Politika dışı denemeler `report.export_denied` olarak denetlenir (AC-G8-5, B151).
+- **Okuma modeli** (ADR-0028):
+  - Ayrı rapor havuzu, isteğe bağlı okuma kopyası.
+  - Salt okunur işlem, zaman aşımı, JIT kapalı.
+  - Tenant semaforu, sonuç önbelleği.
+  - RLS altında günlük özet tablo; 15 dakikada bir artımlı yenilenir.
+- **İzinler:** oluşturucu ve zamanlama A20 kapsamını izler (B148).
+- **Ekranlar:** `/reports`, hazır rapor, oluşturucu, kayıtlı rapor (kaydet, zamanla, dışa aktar, sil). Etiketler `@flexa/contracts` içinde iki dilde tek kaynaktır.
+- **E-posta:** `scheduled_report` şablonu.
+- **Göç:** `0032_reports.sql`.
+
+### Testler
+- Birim: worker şablonları 4, web katalog 7 test.
+- API entegrasyon: yeni `reports.int.test.ts` (6 test): kapsam, hazır raporlar ve okuma modeli, kayıtlı ve zamanlanmış raporlar, sonraki çalışma (yaz saati dahil), dışa aktarma politikası, çağrı metrikleri. `transfer.int.test.ts` filigran ve ret denetimiyle güncellendi.
+- Performans: `reports.perf.test.ts`, 100 000 görev ve 30 000 fırsat (`docs/perf/p11-reports.md`).
+  - Özet tablodan geniş rapor p95 53 ms; canlı raporlar p95 115–389 ms.
+  - Yük altında operasyonel liste p95'i yüksüzün 2 katının altında.
+  - JIT bulgusu: kapsamlı raporlarda derleme 3,2 sn sürüyordu; kapatıldı.
+- E2E: yeni `reports.spec.ts` (axe dahil).
+
 ## P11a — F7: arama, veri taşıma, i18n, kullanıcı KVKK · 2026-11-30 · ✅ (CI PR'da çalışacak)
 
 > `docs/p11-plan.md`. P11 dört adım: P11a (bu), P11b rapor motoru, P11c yönetici paneli ve wallboard, P11d dialer ve QA.

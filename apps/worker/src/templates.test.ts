@@ -14,6 +14,10 @@ const SAMPLES: Record<MailJob['template'], Record<string, unknown>> = {
   quota_warning: { tenantName: 'Örnek A.Ş.', dimension: 'users', level: 'soft', used: '9', limit: '10', url: 'https://x.test/q' },
   support_request: { tenantName: 'Örnek A.Ş.', operatorName: 'Destek', reason: 'Hata', minutes: 60, url: 'https://x.test/s' },
   quote: { tenantName: 'Örnek A.Ş.', number: 'TK-1', message: 'Ekte', total: '1.000 TL', validUntil: '31.12.2026' },
+  scheduled_report: {
+    tenantName: 'Örnek A.Ş.', reportName: 'Haftalık ekip', period: '23.11.2026 – 29.11.2026',
+    sections: [{ title: 'Kazanma oranı', lines: ['Mert Kaya: %42'], more: 3 }], noAttachment: 'not_allowed', url: 'https://x.test/r',
+  },
 };
 
 describe('mail templates', () => {

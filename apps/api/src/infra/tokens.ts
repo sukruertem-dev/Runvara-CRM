@@ -8,6 +8,8 @@ import type { ObjectStorage } from './storage';
 
 export const ENV = Symbol('ENV');
 export const DB = Symbol('DB');
+/** Report queries (ADR-0028): a pool of their own, on a read replica when one is configured. */
+export const REPORT_DB = Symbol('REPORT_DB');
 export const REDIS = Symbol('REDIS');
 export const MAILER = Symbol('MAILER');
 export const SIGNER = Symbol('SIGNER');
@@ -23,6 +25,8 @@ export interface Mailer {
 export interface ApiDeps {
   env: ApiEnv;
   db: DbHandle;
+  /** Report pool (ADR-0028); the main pool when not given (tests). */
+  reportDb?: DbHandle;
   redis: Redis;
   mailer: Mailer;
   /** Overrides for tests; by default built from the environment (infra/storage.ts, infra/scanner.ts). */

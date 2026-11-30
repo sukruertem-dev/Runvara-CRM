@@ -375,6 +375,24 @@ export const CONFIG_KEYS: readonly ConfigKeyDef[] = [
     default: { enabled: false, notifyAgent: true },
   },
   {
+    key: 'reporting.export_policy',
+    module: 'reporting_advanced',
+    schemaVersion: 1,
+    description: 'Report and list exports (MGR-07): whether Managers and Analysts may export (the report_export_enabled policy; Admins always may), the most rows one export may hold, and the watermark naming who exported it. Off by default.',
+    overridableAt: ['tenant'],
+    schema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['enabled', 'maxRows', 'watermark'],
+      properties: {
+        enabled: { type: 'boolean' },
+        maxRows: { type: 'integer', minimum: 1, maximum: 100000 },
+        watermark: { type: 'boolean' },
+      },
+    },
+    default: { enabled: false, maxRows: 10000, watermark: true },
+  },
+  {
     key: 'privacy.retention',
     module: 'core',
     schemaVersion: 1,

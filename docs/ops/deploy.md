@@ -232,3 +232,6 @@ fx up -d
 - ClamAV: ek dosyalar `unscanned` işaretlenir, `clean` sayılmaz. Gerekirse `CLAMAV_HOST` ile bir clamd konteyneri eklenir (≈1,5 GB RAM).
 - OpenTelemetry dışa aktarımı (`OTEL_EXPORTER_OTLP_ENDPOINT`) ve merkezi günlük toplama.
 - Yüksek erişilebilirlik: tek sunucu; kesintisiz güncelleme ve çoklu düğüm ayrı bir çalışma.
+- Raporlar için okuma kopyası (ADR-0028). Raporlar birincil veritabanında kendi bağlantı havuzlarıyla çalışır. Bir PostgreSQL okuma kopyası kurulursa API'ye şu ayarlar verilir:
+  - `REPORT_DATABASE_URL`: `flexa_app` rolüyle okuma kopyası adresi.
+  - İsteğe bağlı: `REPORT_POOL_MAX` (6), `REPORT_STATEMENT_TIMEOUT_MS` (15 000), `REPORT_TENANT_CONCURRENCY` (3), `REPORT_CACHE_SECONDS` (120).

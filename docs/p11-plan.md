@@ -86,3 +86,156 @@
 | Kullanıcı silme kişisel veriyi anonimleştiriyor (AC-F7-5) | `user-privacy.int.test.ts` |
 | Eksik çeviri CI'da yakalanıyor (NFR-09) | `check-i18n.mjs` |
 | Ekranlar | `search-import.spec.ts` |
+
+# P11b — rapor motoru
+
+Modül: `reporting_advanced` (`/v1/reports`, menü `/reports`). Modül kapalıyken bütün uçlar 404 `MODULE_DISABLED` döner. Okuma modeli ADR-0028'dedir.
+
+## 7. Veri kümeleri
+Her veri kümesi (`apps/api/src/modules/reports/datasets.ts`) şunları tanımlar:
+- kaynak tablo ve okuma predicate'i;
+- rapor kapsamındaki sahip sütunu;
+- tarih alanları, boyutlar ve ölçüler;
+- filtre için RQL alan kaydı.
+
+| Veri kümesi | Modül, segment | Okuma predicate'i | Rapor sahibi |
+|---|---|---|---|
+| `tasks` (görevler) | `core` | `taskReadPredicate` | atanan, yoksa sahip |
+| `cases` (talepler) | `crm` | `recordPredicate(case)` | sahip |
+| `opportunities` (B2B fırsatlar) | `sales_b2b`, B2B | `recordPredicate(opportunity)` | sahip |
+| `orders` (B2C siparişler) | `sales_b2c`, B2C | müşterinin okuma predicate'i | müşterinin sahibi |
+| `returns` (B2C iadeler) | `sales_b2c`, B2C | siparişin müşterisi | müşterinin sahibi |
+| `calls` (çağrılar) | `call_center` | çağrı kapsamı (`call_center.call`) | temsilci |
+
+- **Para:** tutarlar tenant para birimine çevrilir. Çevrimde işlem tarihindeki kur kullanılır (`fx_rates`, C5).
+  - Kuru olmayan satırlar toplama girmez.
+  - Sonuçta `unconverted` sayısı olarak bildirilir.
+- **Gizli alan:** gizli alana dayanan ölçü listelenmez ve kullanılamaz. Örnek: fırsat tutarı gizliyse tutar ölçüleri yoktur (`UNKNOWN_FIELD`).
+- **Ölçüler (özet):**
+
+| Veri kümesi | Ölçüler |
+|---|---|
+| Görevler | sayı, açık, kapanan, geciken, ortalama çözüm (saat), SLA uyumu, tahmini süre |
+| Talepler | sayı, açık, kapanan, ortalama çözüm, SLA uyumu |
+| Fırsatlar | sayı, pipeline değeri, ağırlıklı değer, kazanılan/kaybedilen sayı, kazanılan tutar, kazanma oranı, ortalama döngü (gün), ortalama anlaşma, sonraki adımı olmayan, dokunulmamış |
+| Siparişler | sayı, ciro, AOV, indirim, tekrar eden sipariş oranı, iade oranı, iade tutarı, müşteri sayısı |
+| İadeler | sayı, tutar |
+| Çağrılar | sayı, gelen, giden, cevaplanan, terk, terk oranı, AHT, ASA, hizmet seviyesi, ilk temasta çözüm (FCR), iletişim oranı, satışa dönen çağrı ve dönüşüm oranı |
+
+- **Tanımlar** (`docs/guides/reports.md`):
+  - Terk: gelen, cevaplanmamış ve bitmiş çağrı.
+  - AHT: konuşma + bekletme + çağrı sonrası işlem süresi.
+  - ASA: gelen cevaplı çağrıda çalma ile cevap arasındaki süre.
+  - Hizmet seviyesi: gelen çağrılarda 20 saniye içinde cevap oranı (B146).
+  - FCR: cevaplanan gelen çağrıdan sonra aynı numaradan 72 saat içinde yeni gelen çağrı olmaması.
+  - Aramadan satışa atıf: çağrının bağlı olduğu kişi veya firmada 7 gün içinde sipariş ya da kazanılan fırsat olması.
+  - Tekrar eden sipariş: müşterinin ilk siparişi olmayan sipariş.
+
+## 8. Rapor sorgusu ve kapsam
+- **Gövde** (`ReportQuery`):
+  - `dataset`;
+  - 1–6 ölçü (`measures`);
+  - en çok iki gruplama (`groupBy`, tarih alanında `day`/`week`/`month`);
+  - RQL filtresi (`filter`);
+  - dönem: hazır (`last7`, `last30`, `last90`, `thisMonth`, `lastMonth`, `thisQuarter`, `thisYear`) ya da `from`/`until`, en çok 400 gün;
+  - tarih alanı (`dateField`), sıralama ve en çok 500 satır.
+- **Kapsam:** her sonuç iki süzgeçten geçer. Toplamlar ve grafikler de dahildir.
+  1. Kaydın okuma predicate'i (paylaşım, hiyerarşi, OWD, segment RLS).
+  2. `reports.view` kapsamı: kendi (`own`), ekip (`team`: ekip üyeleri ve yönettiği ekipler) ya da tümü.
+- Örnek: Yönetici, ekibindeki kişinin görmediği segmentteki kayıtlarını rapor üzerinden de göremez.
+- **İzinler:**
+  - Hazır raporlar ve kayıtlı raporu çalıştırmak: `reports.view`.
+  - Rapor oluşturucu (serbest sorgu, kaydetme): `reports.builder.use`.
+  - Zamanlama: `reports.schedule.manage`.
+  - Üç izin de A20 satırındadır, kapsam ve kip `reports.view` ile aynıdır.
+- **Sonuç:** sütunlar (boyut ve ölçü, tür), satırlar (boyut değeri ve etiketi, ölçü değerleri), toplamlar ve meta bilgisi döner. Meta:
+  - `source`: `live` ya da `summary`;
+  - `freshAt`: özet tablonun güncellendiği an;
+  - `scope`, `cached`, `generatedAt`, `currency`, `unconverted`, `truncated`.
+
+## 9. Hazır raporlar
+`GET /v1/reports/ready` sağlanan raporları listeler; `GET /v1/reports/ready/{key}?period=&from=&until=` raporu çalıştırır. Bir rapor bir ya da birkaç bölümden oluşur. Görünürlük modül ve satış moduna bağlıdır (Matris C):
+- B2B raporları yalnızca B2B segmentinde;
+- B2C raporları yalnızca B2C'de;
+- segment karşılaştırma iki segment birlikteyken;
+- çağrı raporları `call_center` açıkken görünür.
+
+| Grup | Raporlar |
+|---|---|
+| Görev ve talep | ekip iş yükü, burndown (gün sonu açık iş), velocity (haftalık kapanan), ortalama çözüm süresi, SLA uyumu |
+| B2B | pipeline değeri (aşamaya göre), satış hunisi, kazanma oranı, döngü süresi, forecast ve gerçekleşme |
+| B2C | sipariş sayısı ve tutarı, AOV, kanal, iade oranı ve nedenleri, tekrar satın alma, RFM dağılımı, kampanya etkisi |
+| Çağrı | AHT, ASA, terk, hizmet seviyesi, FCR, iletişim oranı, disposition dağılımı, aramadan satışa atıf |
+| Ortak | kişi performansı, aktivite uyumu, kayıp ve iade nedenleri, segment karşılaştırma |
+
+- Hedef ve gerçekleşme P8b'deki hedef ekranındadır, burada yinelenmez.
+- Temsilci uyumu (adherence) vardiya planı gerektirir; bu veri modelde yoktur (B147).
+
+## 10. Kayıtlı ve zamanlanmış raporlar
+- **Kayıtlı rapor** (`saved_reports`): ad, açıklama, tanım ve görünürlük.
+  - Tanım: oluşturucu sorgusu ya da hazır rapor ve dönemi.
+  - Görünürlük: `private` ya da `shared`. Paylaşılan raporu `reports.view` izni olan herkes görür.
+  - Rapor kim açarsa onun yetkisiyle çalışır. Tanım paylaşılır, veri paylaşılmaz.
+  - Düzenleme ve silme: sahibi ya da kapsamı `all` olan kişi (Admin).
+- **Zamanlama** (`report_schedules`):
+  - Sıklık: günlük, haftalık (gün) ya da aylık (ayın günü). Saat ve saat dilimi seçilir.
+  - En çok 20 alıcı; alıcılar etkin üyelerdir.
+- **Gönderim:** `reporting.scheduled.send` işi 10 dakikada bir vadesi gelenleri alır.
+  - Zamanlama satırı koşullu güncellemeyle sahiplenilir; aynı gönderim iki süreçte yapılmaz.
+  - Her alıcı için rapor **o alıcının bağlamıyla** üretilir: rolleri, segmentleri, ekipleri ve kayıt kapsamı (`buildTenantContext`).
+  - `reports.view` izni olmayan, üyeliği bitmiş ya da modülü göremeyen alıcı atlanır. Nedeni teslim kaydına yazılır (`report_deliveries`).
+  - E-posta (`scheduled_report` şablonu) bölüm başına ilk 10 satırın özetini ve rapora bağlantıyı taşır.
+  - Biçim `csv` seçildiyse ve alıcının dışa aktarma politikası izin veriyorsa, filigranlı CSV eklenir. İzin vermiyorsa ek gönderilmez ve e-postada belirtilir.
+  - `report.scheduled_sent` olayı yayınlanır.
+
+## 11. Dışa aktarma politikası (MGR-07)
+- Ayar `reporting.export_policy`:
+  - `enabled` (varsayılan kapalı): `report_export_enabled` politikasını belirler. Yönetici ve Analist bu politikayla dışa aktarır, Admin her zaman aktarabilir (A21).
+  - `maxRows` (varsayılan 10 000, en çok 100 000).
+  - `watermark` (varsayılan açık).
+- Politika hem rapor dışa aktarmaya (`POST /v1/reports/export`, CSV/XLSX) hem liste dışa aktarmaya (P11a, `GET /v1/exports/{type}`) uygulanır.
+- **Kapsam:** dışa aktarılan, ekranda görülenle aynıdır; ikisi de aynı motor ve kapsamla üretilir.
+- **Satır sınırı:**
+  - Rapor `maxRows`'u aşarsa reddedilir (`EXPORT_ROW_LIMIT`, 422).
+  - Liste dışa aktarma sınırda durur ve `truncated` olarak denetlenir.
+- **Filigran:** dosyanın ilk satırında çalışma alanı, dışa aktaran kişi (ad, e-posta), zaman ve "Gizli" ibaresi yazar.
+- **Denetim:**
+  - Her dışa aktarma `report.exported` ya da `data.exported` olarak kaydedilir.
+  - Politika dışı her deneme `report.export_denied` olarak kaydedilir, neden ile birlikte: `policy_disabled`, `no_permission`, `row_limit`.
+
+## 12. Okuma modeli ve yük (ADR-0028)
+- **Ayrı havuz:** `REPORT_DATABASE_URL` verilirse sorgular okuma kopyasında çalışır; verilmezse birincil veritabanında ayrı bir havuzda.
+  - Rapor yükü operasyonel bağlantıları tüketemez.
+  - İşlem salt okunurdur; `statement_timeout` = `REPORT_STATEMENT_TIMEOUT_MS` (15 sn).
+- **Tenant başına eşzamanlılık:** `REPORT_TENANT_CONCURRENCY` (3), Redis semaforuyla.
+  - Boş yer 2 saniyede açılmazsa 429 `REPORT_BUSY` ve `Retry-After` döner.
+- **Sonuç önbelleği:** Redis, `REPORT_CACHE_SECONDS` (120 sn). Anahtar tenant, kişi, yetki sürümü, segmentler ve sorgu özetinden oluşur.
+- **Özet tablo** `report_daily`: veri kümesi, gün (tenant saat dilimi), segment ve sahip başına toplanabilir ölçü parçaları.
+  - `reporting.mv.refresh` işi 15 dakikada bir, son yenilemeden beri değişen satırların günlerini yeniden hesaplar (`updated_at` ile).
+  - İlk çalışmada bütün geçmiş hesaplanır.
+  - Motor sorguyu şu koşulların hepsi sağlanınca özet tablodan yanıtlar:
+    - kişinin kapsamı tümüdür;
+    - gruplama yalnızca birincil tarih, segment ya da sahip üzerindedir;
+    - filtre yoktur;
+    - ölçülerin hepsi toplanabilirdir.
+  - Aksi halde sorgu canlı çalışır (kapsamı dar olan kişinin verisi zaten küçüktür).
+  - Yanıt `source: summary` ve `freshAt` taşır; veri en çok 15 dakika geridedir.
+- **Yük testi:** `reports.perf.test.ts`. 100 000 görev, 30 000 fırsat, sipariş ve çağrıyla rapor p95'i ölçülür. Rapor yükü altında operasyonel liste p95'i, yüksüz ölçümle karşılaştırılır (`docs/perf/p11-reports.md`).
+
+## 13. Ekranlar
+- `/reports`: hazır raporlar gruplu kartlarla, kayıtlı raporlar, "Yeni rapor".
+- `/reports/ready/[key]`: dönem seçici, bölüm başına grafik (çubuk ya da huni) ve tablo, dışa aktarma.
+- `/reports/builder` ve `/reports/saved/[id]`: oluşturucu.
+  - Veri kümesi, ölçüler, gruplama, tarih alanı ve dönem seçilir. RQL filtresi hata konumuyla gösterilir.
+  - Sonuç önizlenir; rapor kaydedilir, zamanlanır ve dışa aktarılır.
+- Veri tazeliği ve kapsam her raporda yazılır. Örnek: "Ekibiniz · özet tablo, 5 dk önce".
+
+## 14. Kabul (P11b)
+| Kriter | Kanıt |
+|---|---|
+| Yönetici yalnızca ekibi ve segmentleri için veri görüyor; toplamlar dahil (AC-G8-1) | `reports.int.test.ts` |
+| Zamanlanmış rapor alıcının kapsamı dışında veri içermiyor (AC-G8-2) | `report-schedules.int.test.ts` |
+| Export politika dışında reddediliyor ve denetleniyor (AC-G8-5) | `report-export.int.test.ts` |
+| Rapor sorguları operasyonel tabloları yormuyor (AC-F7-1, AC-G8-6) | `reports.perf.test.ts`, `docs/perf/p11-reports.md` |
+| Özet tablo ve canlı sorgu aynı sonucu veriyor | `reports.int.test.ts` |
+| Ekranlar | `reports.spec.ts` |
