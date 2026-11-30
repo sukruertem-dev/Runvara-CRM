@@ -10,6 +10,7 @@ import { TASK_SHAPE, taskReadPredicate } from '../tasks/tasks.service';
 
 import { notify, type NotificationKind } from '../../common/notify';
 import { targetPredicate } from '../approvals/targets.service';
+import { qaPredicate } from '../qa/qa.service';
 
 export { notify };
 const KINDS: readonly NotificationKind[] = ['mention', 'assigned', 'automation', 'approval'];
@@ -38,6 +39,8 @@ export class NotificationsService {
     branches.push(sql`WHEN n.record_type = 'webhook' THEN ${configReader}`);
     titles.push(sql`WHEN n.record_type = 'webhook' THEN (SELECT w.name FROM webhook_subscriptions w WHERE w.id = n.record_id)`);
     branches.push(sql`WHEN n.record_type = 'target' THEN EXISTS (SELECT 1 FROM sales_targets g WHERE g.id = n.record_id AND ${targetPredicate(t)})`);
+    // A quality evaluation: the evaluated agent once it is scored, or whoever's QA scope covers the agent (A35).
+    branches.push(sql`WHEN n.record_type = 'qa_evaluation' THEN EXISTS (SELECT 1 FROM qa_evaluations q WHERE q.id = n.record_id AND ${qaPredicate(t)})`);
     return { accessible: sql`CASE ${sql.join(branches, sql` `)} ELSE false END`, title: sql`CASE ${sql.join(titles, sql` `)} END` };
   }
 
@@ -60,6 +63,7 @@ export class NotificationsService {
     if (x.kind === 'approval') return '/approvals';
     if (x.record_type === 'target') return '/targets';
     if (x.record_type === 'webhook') return '/settings/integrations';
+    if (x.record_type === 'qa_evaluation') return `/qa/evaluations/${x.record_id}`;
     if (x.source_type === 'quote') return `/sales/b2b/quotes/${x.source_id}`;
     const anchor = x.source_type === 'comment' || x.source_type === 'note' ? `#${x.source_type}-${x.source_id}` : x.source_type === 'description' ? '#description' : '';
     return `/r/${x.record_type}/${x.record_id}${anchor}`;

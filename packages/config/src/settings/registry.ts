@@ -375,6 +375,25 @@ export const CONFIG_KEYS: readonly ConfigKeyDef[] = [
     default: { enabled: false, notifyAgent: true },
   },
   {
+    key: 'dialer.retry_rules',
+    module: 'dialer',
+    schemaVersion: 1,
+    description: 'Dialer campaigns (CC-15): how many times a contact is tried at most, and the minutes until the next try after a busy line, no answer or a failed call. A campaign may set its own.',
+    overridableAt: ['tenant'],
+    schema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['maxAttempts', 'busyMinutes', 'noAnswerMinutes', 'failedMinutes'],
+      properties: {
+        maxAttempts: { type: 'integer', minimum: 1, maximum: 10 },
+        busyMinutes: { type: 'integer', minimum: 1, maximum: 10080 },
+        noAnswerMinutes: { type: 'integer', minimum: 1, maximum: 10080 },
+        failedMinutes: { type: 'integer', minimum: 1, maximum: 10080 },
+      },
+    },
+    default: { maxAttempts: 3, busyMinutes: 15, noAnswerMinutes: 120, failedMinutes: 30 },
+  },
+  {
     key: 'call_center.service_level',
     module: 'call_center',
     schemaVersion: 1,

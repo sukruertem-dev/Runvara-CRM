@@ -34,6 +34,14 @@ export type CallRow = {
 };
 export const SYSTEM_SEGMENTS = ['b2b', 'b2c'] as const;
 const iso = (v: string | null): string | null => (v ? new Date(v).toISOString() : null);
+/** Is it within the workspace's outbound calling hours now (call_center.calling_hours, in its time zone)? */
+export async function withinCallingHours(tx: Db, timezone: string): Promise<boolean> {
+  const h = await settingValue(tx, 'call_center.calling_hours') as { days: number[]; from: string; to: string };
+  const [now] = (await tx.execute<{ dow: number; hm: string }>(sql`
+    SELECT extract(isodow FROM now() AT TIME ZONE ${timezone})::int AS dow, to_char(now() AT TIME ZONE ${timezone}, 'HH24:MI') AS hm`)).rows;
+  return !!now && h.days.includes(now.dow) && now.hm >= h.from && now.hm < h.to;
+}
+
 export const customerNumber = (c: { direction: 'in' | 'out'; from_e164: string; to_e164: string }): string => (c.direction === 'in' ? c.from_e164 : c.to_e164);
 
 /** A hold with no resume after it (in time order). */
@@ -427,11 +435,8 @@ export class CallsService {
   }
 
   // ------------------------------------------------------------------ click-to-call
-  private async callingHours(tx: Db, t: TenantRequestContext): Promise<boolean> {
-    const h = await settingValue(tx, 'call_center.calling_hours') as { days: number[]; from: string; to: string };
-    const [now] = (await tx.execute<{ dow: number; hm: string }>(sql`
-      SELECT extract(isodow FROM now() AT TIME ZONE ${t.tenant.timezone})::int AS dow, to_char(now() AT TIME ZONE ${t.tenant.timezone}, 'HH24:MI') AS hm`)).rows;
-    return !!now && h.days.includes(now.dow) && now.hm >= h.from && now.hm < h.to;
+  private callingHours(tx: Db, t: TenantRequestContext): Promise<boolean> {
+    return withinCallingHours(tx, t.tenant.timezone);
   }
 
   /** The checks a call must pass, in order: do-not-call, consent (B2C), calling hours. */

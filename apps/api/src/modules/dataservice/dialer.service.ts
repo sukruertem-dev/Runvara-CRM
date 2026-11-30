@@ -19,13 +19,39 @@ import { DsLookupService, effectiveFields } from './lookup.service';
 // phone, not on the do-not-call list, and for B2C only with phone consent (CC-06, AC-G7-5); with the calling hours.
 // Admin manages every list, a Manager their teams' (A34 `dialer.list.manage`).
 
-type ListRow = {
+export type ListRow = {
   id: string; name: string; segment: 'b2b' | 'b2c'; tags: string[]; rfm: ('champions' | 'loyal' | 'new' | 'at_risk' | 'hibernating' | 'regular')[];
   team_id: string | null; team_name: string | null; created_by: string; creator_name: string; created_at: string; updated_at: string; version: number;
 };
-type Candidate = { id: string; name: string; phone: string | null; dnc: boolean; consent: boolean; owner: string; rfm: string | null; max_priority: number | null; open_count: number; ext: string | null; queue: string | null };
+export type Candidate = { id: string; name: string; phone: string | null; dnc: boolean; consent: boolean; owner: string; rfm: string | null; max_priority: number | null; open_count: number; ext: string | null; queue: string | null };
 const iso = (v: string): string => new Date(v).toISOString();
 const EXPORT_LIMIT = 50_000;
+
+/** Every contact of the list's audience with why it can or cannot be called (one pass, no per-contact queries). */
+export async function listCandidates(tx: Db, tenantId: string, d: Pick<ListRow, 'segment' | 'tags' | 'rfm' | 'team_id'>, limit: number): Promise<Candidate[]> {
+  const phoneConsent = d.segment === 'b2c' ? (await enabledChannels(tx, tenantId)).includes('phone') : true;
+  const audience = d.segment === 'b2c' && (d.tags.length || d.rfm.length)
+    ? sql`AND EXISTS (SELECT 1 FROM customer_profiles cp WHERE cp.contact_id = t.id
+        ${d.tags.length ? sql`AND cp.tags && ${textArray(d.tags)}` : sql``} ${d.rfm.length ? sql`AND cp.rfm_segment = ANY(${textArray(d.rfm)})` : sql``})`
+    : sql``;
+  const team = d.team_id ? sql`AND t.owner_user_id IN (SELECT m.user_id FROM team_members m WHERE m.team_id = ${d.team_id})` : sql``;
+  return (await tx.execute<Candidate>(sql`
+    SELECT t.id, t.full_name AS name, p.e164 AS phone,
+      (p.e164 IS NOT NULL AND EXISTS (SELECT 1 FROM dnc_numbers n WHERE n.e164 = p.e164)) AS dnc,
+      ${d.segment === 'b2c'
+        ? (phoneConsent ? sql`EXISTS (SELECT 1 FROM consents c WHERE c.contact_id = t.id AND c.channel = 'phone' AND c.status = 'granted')` : sql`FALSE`)
+        : sql`TRUE`} AS consent,
+      t.owner_user_id AS owner,
+      (SELECT cp.rfm_segment FROM customer_profiles cp WHERE cp.contact_id = t.id) AS rfm,
+      (SELECT max(k.priority)::int FROM tasks k JOIN statuses s ON s.id = k.status_id WHERE k.related_type = 'contact' AND k.related_id = t.id AND k.deleted_at IS NULL AND s.category <> 'closed') AS max_priority,
+      (SELECT count(*)::int FROM tasks k JOIN statuses s ON s.id = k.status_id WHERE k.related_type = 'contact' AND k.related_id = t.id AND k.deleted_at IS NULL AND s.category <> 'closed') AS open_count,
+      (SELECT x.extension FROM agent_extensions x WHERE x.user_id = t.owner_user_id ORDER BY x.extension LIMIT 1) AS ext,
+      (SELECT q.queue_ref FROM telephony_queues q JOIN team_members m ON m.team_id = q.team_id AND m.user_id = t.owner_user_id ORDER BY q.name LIMIT 1) AS queue
+    FROM contacts t
+    LEFT JOIN LATERAL (SELECT cpt.e164 FROM contact_points cpt WHERE cpt.owner_type = 'contact' AND cpt.owner_id = t.id AND cpt.kind = 'phone' ORDER BY cpt.is_primary DESC, cpt.created_at LIMIT 1) p ON TRUE
+    WHERE t.deleted_at IS NULL AND t.merged_into IS NULL AND t.anonymized_at IS NULL AND ${d.segment}::segment = ANY (t.segments) ${audience} ${team}
+    ORDER BY t.id LIMIT ${limit}`)).rows;
+}
 
 @Injectable()
 export class DialerListsService {
@@ -121,36 +147,10 @@ export class DialerListsService {
     });
   }
 
-  /** Every contact of the list's audience with why it can or cannot be called (one pass, no per-contact queries). */
-  private async candidates(tx: Db, tenantId: string, d: Pick<ListRow, 'segment' | 'tags' | 'rfm' | 'team_id'>, limit: number): Promise<Candidate[]> {
-    const phoneConsent = d.segment === 'b2c' ? (await enabledChannels(tx, tenantId)).includes('phone') : true;
-    const audience = d.segment === 'b2c' && (d.tags.length || d.rfm.length)
-      ? sql`AND EXISTS (SELECT 1 FROM customer_profiles cp WHERE cp.contact_id = t.id
-          ${d.tags.length ? sql`AND cp.tags && ${textArray(d.tags)}` : sql``} ${d.rfm.length ? sql`AND cp.rfm_segment = ANY(${textArray(d.rfm)})` : sql``})`
-      : sql``;
-    const team = d.team_id ? sql`AND t.owner_user_id IN (SELECT m.user_id FROM team_members m WHERE m.team_id = ${d.team_id})` : sql``;
-    return (await tx.execute<Candidate>(sql`
-      SELECT t.id, t.full_name AS name, p.e164 AS phone,
-        (p.e164 IS NOT NULL AND EXISTS (SELECT 1 FROM dnc_numbers n WHERE n.e164 = p.e164)) AS dnc,
-        ${d.segment === 'b2c'
-          ? (phoneConsent ? sql`EXISTS (SELECT 1 FROM consents c WHERE c.contact_id = t.id AND c.channel = 'phone' AND c.status = 'granted')` : sql`FALSE`)
-          : sql`TRUE`} AS consent,
-        t.owner_user_id AS owner,
-        (SELECT cp.rfm_segment FROM customer_profiles cp WHERE cp.contact_id = t.id) AS rfm,
-        (SELECT max(k.priority)::int FROM tasks k JOIN statuses s ON s.id = k.status_id WHERE k.related_type = 'contact' AND k.related_id = t.id AND k.deleted_at IS NULL AND s.category <> 'closed') AS max_priority,
-        (SELECT count(*)::int FROM tasks k JOIN statuses s ON s.id = k.status_id WHERE k.related_type = 'contact' AND k.related_id = t.id AND k.deleted_at IS NULL AND s.category <> 'closed') AS open_count,
-        (SELECT x.extension FROM agent_extensions x WHERE x.user_id = t.owner_user_id ORDER BY x.extension LIMIT 1) AS ext,
-        (SELECT q.queue_ref FROM telephony_queues q JOIN team_members m ON m.team_id = q.team_id AND m.user_id = t.owner_user_id ORDER BY q.name LIMIT 1) AS queue
-      FROM contacts t
-      LEFT JOIN LATERAL (SELECT cpt.e164 FROM contact_points cpt WHERE cpt.owner_type = 'contact' AND cpt.owner_id = t.id AND cpt.kind = 'phone' ORDER BY cpt.is_primary DESC, cpt.created_at LIMIT 1) p ON TRUE
-      WHERE t.deleted_at IS NULL AND t.merged_into IS NULL AND t.anonymized_at IS NULL AND ${d.segment}::segment = ANY (t.segments) ${audience} ${team}
-      ORDER BY t.id LIMIT ${limit}`)).rows;
-  }
-
   async preview(t: TenantRequestContext, id: string) {
     return this.db.withTenant(dbCtx(t), async (tx) => {
       const d = await this.one(tx, t, id);
-      const all = await this.candidates(tx, t.tenant.id, d, EXPORT_LIMIT);
+      const all = await listCandidates(tx, t.tenant.id, d, EXPORT_LIMIT);
       const callable = all.filter((c) => c.phone && !c.dnc && c.consent);
       return {
         callable: callable.length,
@@ -172,7 +172,7 @@ export class DialerListsService {
       const [d] = (await tx.execute<ListRow>(sql`SELECT id, name, segment, tags, rfm, team_id FROM dialer_lists WHERE id = ${id}`)).rows;
       if (!d) throw new ProblemError('NOT_FOUND');
       const hours = await settingValue(tx, 'call_center.calling_hours') as { days: number[]; from: string; to: string };
-      const rows = (await this.candidates(tx, client.tenantId, d, EXPORT_LIMIT)).filter((c) => c.phone && !c.dnc && c.consent);
+      const rows = (await listCandidates(tx, client.tenantId, d, EXPORT_LIMIT)).filter((c) => c.phone && !c.dnc && c.consent);
       await audit(tx, client.tenantId, { action: 'dataservice.dialer_exported', actorType: 'service', actorId: null, targetType: 'dialer_list', targetId: d.id, details: { clientId: client.id, rows: rows.length } });
       return { d, hours, rows };
     });
