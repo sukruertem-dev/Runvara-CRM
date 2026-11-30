@@ -82,9 +82,10 @@
 | `qa.evaluation.completed` | call_qa | score | bildirim (temsilci) |
 | `dataservice.lookup.field_denied` | data_service | fields[] (kaynak: istemci) | audit, webhook (SCN-20) |
 | `import.progress` | core | userIds (yükleyen), processed, total, finished? | içe aktarma ekranı (SSE) |
-| `report.scheduled_sent` / `export.completed` | reporting_advanced | rows, watermark | audit |
+| `report.scheduled_sent` (P11b) | reporting_advanced | scheduleId, reportId, runAt, sent, skipped (alıcı başına sonuç `report_deliveries`'te) | otomasyon, audit |
+| `export.completed` | reporting_advanced | rows, watermark | audit |
 | `ai.summary.generated` / `ai.report.generated` / `ai.fallback_used` | ai_assistant | kind, status | bildirim, ölçüm |
 | `privacy.request_completed` | core | kind (export/erase) | audit |
 
 ## Audit'e ayrıca yazılan kritik eylemler (outbox'tan bağımsız, aynı transaction)
-Giriş/çıkış ve başarısız giriş, MFA değişikliği, rol/izin/segment/kapsam/delegasyon değişikliği, matris yayımı, modül aç/kapat, satış modu, yapılandırma değişikliği, dışa aktarma, kalıcı silme, KVKK talebi, çağrı kaydı dinleme, canlı izleme, "kullanıcı olarak gör", operatör destek erişimi, Data Servisi istemci/anahtar yönetimi, AI başka kullanıcı raporu, API anahtarı oluşturma/iptal.
+Giriş/çıkış ve başarısız giriş, MFA değişikliği, rol/izin/segment/kapsam/delegasyon değişikliği, matris yayımı, modül aç/kapat, satış modu, yapılandırma değişikliği, dışa aktarma (`report.exported`, `data.exported`) ve politika dışı her dışa aktarma denemesi (`report.export_denied`, P11b), kalıcı silme, KVKK talebi, çağrı kaydı dinleme, canlı izleme, "kullanıcı olarak gör", operatör destek erişimi, Data Servisi istemci/anahtar yönetimi, AI başka kullanıcı raporu, API anahtarı oluşturma/iptal.
