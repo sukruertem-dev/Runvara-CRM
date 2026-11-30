@@ -111,3 +111,18 @@ export async function backdateOpportunity(ws: Workspace, opportunityId: string, 
     stdio: 'pipe',
   });
 }
+
+/** Answered, ended inbound calls of an agent yesterday (P11d quality sampling). Test data only. */
+export async function seedCallsSql(ws: Workspace, providerId: string, agentId: string, count: number): Promise<void> {
+  const tenant = await api<{ id: string }>('GET', '/v1/tenant', { token: ws.token });
+  if (!UUID.test(tenant.id) || !UUID.test(providerId) || !UUID.test(agentId) || !Number.isInteger(count)) throw new Error('bad seed input');
+  const sql = `
+    INSERT INTO calls (tenant_id, provider_id, provider_call_id, direction, from_e164, to_e164, status, cause, ringing_at, answered_at, ended_at, talk_sec, agent_user_id, source)
+    SELECT '${tenant.id}', '${providerId}', 'E2E' || g || '-' || gen_random_uuid(), 'in', '+905321119900', '+902161110000', 'ended', 'completed',
+      now() - interval '1 day', now() - interval '1 day' + interval '5 seconds', now() - interval '1 day' + interval '3 minutes', 120, '${agentId}', 'webhook'
+    FROM generate_series(1, ${String(count)}) g`;
+  execFileSync('docker', ['compose', 'exec', '-T', 'postgres', 'psql', '-U', 'postgres', '-d', 'flexa', '-v', 'ON_ERROR_STOP=1', '-q', '-c', sql], {
+    cwd: resolve(__dirname, '../../../..'),
+    stdio: 'pipe',
+  });
+}

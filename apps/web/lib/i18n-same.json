@@ -21,6 +21,8 @@
   "pipe.segment",
   "plist.segment",
   "product.sku",
+  "qa.col.form",
+  "qa.sample.form",
   "report.dim.pipeline",
   "report.dim.segment",
   "report.enum.web",

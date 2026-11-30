@@ -7,24 +7,23 @@ import { useApp } from '../../../lib/app-context';
 import { errorText, useTeams } from '../../../lib/catalog';
 import { useCreateDialerList, useDeleteDialerList, useDialerLists, useDialerPreview, usePatchDialerList, type DialerList } from '../../../lib/dataservice';
 import { t } from '../../../lib/i18n';
-import { PageContainer } from '../../_components/app-shell';
 
-// Dialer lists (DS-06, A34, docs/p10-plan.md §20, B137): who a PBX dialer may call. The export to the PBX goes through
-// the Data Service (consent and the do-not-call list applied); campaigns and pacing come with the dialer (P11).
+// Dialer lists (DS-06, A34, docs/p10-plan.md §20, B137): who a PBX dialer or a campaign (P11d) may call. The export to
+// the PBX goes through the Data Service (consent and the do-not-call list applied).
 
 const RFM = ['champions', 'loyal', 'new', 'at_risk', 'hibernating', 'regular'] as const;
 type Rfm = (typeof RFM)[number];
 
-export default function DialerPage() {
+export function ListsPanel() {
   const { can, nav } = useApp();
   const lists = useDialerLists();
   const [editing, setEditing] = useState<DialerList | 'new' | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const allowed = can('dialer.list.manage');
   return (
-    <PageContainer>
-      <div className="mb-4 flex flex-wrap items-center gap-3">
-        <h1 className="m-0 flex-1 font-display text-xl font-bold">{t('dl.title')}</h1>
+    <section aria-labelledby="dl-title">
+      <div className="mb-2 flex flex-wrap items-center gap-3">
+        <h2 id="dl-title" className="m-0 flex-1 text-base font-semibold">{t('dl.title')}</h2>
         {allowed ? <Button icon={<Plus aria-hidden size={16} />} onClick={() => { setEditing('new'); }} data-testid="dl-new">{t('dl.new')}</Button> : null}
       </div>
       <p className="m-0 mb-4 text-sm text-fg-muted">{t('dl.lead')}</p>
@@ -38,7 +37,7 @@ export default function DialerPage() {
                 </ul>
               )}
       {editing ? <ListDialog list={editing === 'new' ? null : editing} b2cOn={nav?.modules.some((m) => m.id === 'sales_b2c') ?? false} onClose={() => { setEditing(null); }} /> : null}
-    </PageContainer>
+    </section>
   );
 }
 
