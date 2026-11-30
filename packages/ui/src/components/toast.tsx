@@ -1,6 +1,6 @@
 import { CircleAlert, CircleCheck, Info, X } from 'lucide-react';
 import { Toast as T } from 'radix-ui';
-import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { cn, focusRing } from '../lib/cn';
 
 export type ToastKind = 'info' | 'success' | 'error';
@@ -33,12 +33,23 @@ const TONE: Record<ToastKind, string> = { info: 'text-info', success: 'text-succ
 export function ToastProvider({ children, closeLabel, regionLabel }: { children: ReactNode; closeLabel: string; regionLabel: string }) {
   const [items, setItems] = useState<ToastItem[]>([]);
   const seq = useRef(0);
+  // Removal timers of closing toasts: cleared when the provider goes, so none fires after it (or after a test).
+  const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
+  useEffect(() => {
+    const pending = timers.current;
+    return () => {
+      for (const h of pending) clearTimeout(h);
+      pending.clear();
+    };
+  }, []);
 
   const dismiss = useCallback((id: number) => {
     setItems((list) => list.map((t) => (t.id === id ? { ...t, open: false } : t)));
-    window.setTimeout(() => {
+    const h = setTimeout(() => {
+      timers.current.delete(h);
       setItems((list) => list.filter((t) => t.id !== id));
     }, 400);
+    timers.current.add(h);
   }, []);
 
   const toast = useCallback((input: ToastInput) => {

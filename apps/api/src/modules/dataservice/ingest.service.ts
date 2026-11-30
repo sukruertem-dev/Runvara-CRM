@@ -113,6 +113,7 @@ export class DsIngestService {
     const format = type === 'text/csv' ? 'csv' : type === 'application/x-ndjson' ? 'ndjson' : null;
     if (!format) throw new ProblemError('VALIDATION_FAILED', 'send application/x-ndjson or text/csv');
     if (typeof body !== 'string' || body.trim() === '') throw new ProblemError('VALIDATION_FAILED', 'the file is empty');
+    // The parser takes 20 MB (record imports); a CDR file is 5 MB at most.
     if (Buffer.byteLength(body) > MAX_IMPORT_BYTES) throw new ProblemError('PAYLOAD_TOO_LARGE', 'up to 5 MB per file');
     const row = await this.db.withTenant({ tenantId: client.tenantId, userId: null }, async (tx) => (await tx.execute<ImportRow>(sql`
       INSERT INTO data_service_imports (tenant_id, client_id, provider_id, format, body) VALUES (${client.tenantId}, ${client.id}, ${providerId}, ${format}, ${body})

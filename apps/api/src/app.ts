@@ -46,8 +46,11 @@ export async function createApp(deps: ApiDeps): Promise<NestFastifyApplication> 
     rawBody: true,
     logger: env.LOG_LEVEL === 'silent' ? false : ['error', 'warn'] });
   const fastify = app.getHttpAdapter().getInstance();
-  // P10c: CDR files posted to the Data Service (NDJSON, CSV), kept as text, up to 5 MB.
-  fastify.addContentTypeParser(['application/x-ndjson', 'text/csv'], { parseAs: 'string', bodyLimit: 5 * 1024 * 1024 }, (_req, body, done) => { done(null, body); });
+  // Files posted as the body: CDR for the Data Service (NDJSON, CSV; it allows 5 MB itself) and record imports (CSV,
+  // XLSX; up to 20 MB, P11a). Text stays text; a workbook stays bytes.
+  fastify.addContentTypeParser(['application/x-ndjson', 'text/csv'], { parseAs: 'string', bodyLimit: 20 * 1024 * 1024 }, (_req, body, done) => { done(null, body); });
+  fastify.addContentTypeParser(['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/octet-stream'], { parseAs: 'buffer', bodyLimit: 20 * 1024 * 1024 },
+    (_req, body, done) => { done(null, body); });
 
 
   fastify.addHook('onSend', (req, reply, _payload, done) => {

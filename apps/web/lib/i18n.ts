@@ -1,5 +1,6 @@
 /** Minimal i18n: Turkish is the default UI language, English mirrors the same keys. */
 
+import { formatMessage, type MessageVars } from './icu';
 import { appEn, appTr } from './messages-app';
 import { approvalsEn, approvalsTr } from './messages-approvals';
 import { catalogEn, catalogTr } from './messages-catalog';
@@ -17,6 +18,7 @@ import { campaignsEn, campaignsTr } from './messages-campaigns';
 import { telephonyEn, telephonyTr } from './messages-telephony';
 import { callCenterEn, callCenterTr } from './messages-callcenter';
 import { dataServiceEn, dataServiceTr } from './messages-dataservice';
+import { transferEn, transferTr } from './messages-transfer';
 import { securityEn, securityTr } from './messages-security';
 import { settingsEn, settingsTr } from './messages-settings';
 import { viewsEn, viewsTr } from './messages-views';
@@ -204,7 +206,7 @@ const baseTr = {
   'reason.contains_email': 'Parola e-posta adresinizi içermemeli.',
 } as const;
 
-const tr = { ...baseTr, ...appTr, ...viewsTr, ...settingsTr, ...configTr, ...platformTr, ...operatorTr, ...securityTr, ...catalogTr, ...approvalsTr, ...mentionsTr, ...notificationsTr, ...quotesTr, ...b2bTr, ...forecastTr, ...customersTr, ...ordersTr, ...campaignsTr, ...telephonyTr, ...callCenterTr, ...dataServiceTr };
+const tr = { ...baseTr, ...appTr, ...viewsTr, ...settingsTr, ...configTr, ...platformTr, ...operatorTr, ...securityTr, ...catalogTr, ...approvalsTr, ...mentionsTr, ...notificationsTr, ...quotesTr, ...b2bTr, ...forecastTr, ...customersTr, ...ordersTr, ...campaignsTr, ...telephonyTr, ...callCenterTr, ...dataServiceTr, ...transferTr };
 
 export type MessageKey = keyof typeof tr;
 
@@ -391,7 +393,7 @@ const baseEn: Record<keyof typeof baseTr, string> = {
   'reason.contains_email': 'The password must not contain your e-mail address.',
 };
 
-const en: Record<MessageKey, string> = { ...baseEn, ...appEn, ...viewsEn, ...settingsEn, ...configEn, ...platformEn, ...operatorEn, ...securityEn, ...catalogEn, ...approvalsEn, ...mentionsEn, ...notificationsEn, ...quotesEn, ...b2bEn, ...forecastEn, ...customersEn, ...ordersEn, ...campaignsEn, ...telephonyEn, ...callCenterEn, ...dataServiceEn };
+const en: Record<MessageKey, string> = { ...baseEn, ...appEn, ...viewsEn, ...settingsEn, ...configEn, ...platformEn, ...operatorEn, ...securityEn, ...catalogEn, ...approvalsEn, ...mentionsEn, ...notificationsEn, ...quotesEn, ...b2bEn, ...forecastEn, ...customersEn, ...ordersEn, ...campaignsEn, ...telephonyEn, ...callCenterEn, ...dataServiceEn, ...transferEn };
 
 export type Locale = 'tr' | 'en';
 
@@ -420,13 +422,13 @@ export function getLocale(): Locale {
   return current;
 }
 
-export function t(key: MessageKey, vars?: Record<string, string>): string {
-  let text: string = catalogs[current][key];
-  if (vars) {
-    for (const [name, value] of Object.entries(vars)) text = text.replaceAll(`{${name}}`, value);
-  }
-  return text;
+/** A message in the current language; ICU syntax (`{n, plural, one {…} other {…}}`, `select`), see `icu.ts`. */
+export function t(key: MessageKey, vars?: MessageVars): string {
+  return formatMessage(catalogs[current][key], vars, current === 'tr' ? 'tr-TR' : 'en-GB');
 }
+
+/** Both catalogues (the catalogue test checks syntax and argument parity). */
+export const messageCatalogs: Readonly<Record<Locale, Readonly<Record<MessageKey, string>>>> = catalogs;
 
 /** Looks up a key that is only known at runtime (API codes, role keys, module name keys). */
 export function tOptional(key: string): string | undefined {

@@ -28,7 +28,7 @@ interface Connection {
  *  each connection decides per event whether its user may see it (record read access or notification
  *  recipient), so the stream never carries what the REST API would hide. Payloads are minimal (type, record
  *  reference, changed field names); clients fetch details through REST. */
-const ADDRESSED = ['call.', 'agent.', 'callback.', 'telephony.'];
+const ADDRESSED = ['call.', 'agent.', 'callback.', 'telephony.', 'import.'];
 const addressed = (type: string): boolean => ADDRESSED.some((p) => type.startsWith(p));
 
 @Injectable()

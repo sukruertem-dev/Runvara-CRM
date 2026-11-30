@@ -174,7 +174,7 @@ export const catalogEn: Record<keyof typeof catalogTr, string> = {
   'plist.validFrom': 'From',
   'plist.validTo': 'Until',
   'plist.openEnd': 'no end',
-  'plist.products': '{count} products',
+  'plist.products': '{count, plural, one {# product} other {# products}}',
   'plist.prices': 'Prices',
   'plist.pricesOf': 'Prices: {name}',
   'plist.noPrices': 'No prices in this list yet.',

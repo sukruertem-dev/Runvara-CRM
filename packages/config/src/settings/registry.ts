@@ -375,6 +375,20 @@ export const CONFIG_KEYS: readonly ConfigKeyDef[] = [
     default: { enabled: false, notifyAgent: true },
   },
   {
+    key: 'privacy.retention',
+    module: 'core',
+    schemaVersion: 1,
+    description: 'Retention (KVKK/GDPR): read notifications and record import files are deleted after these many days (daily job).',
+    overridableAt: ['tenant'],
+    schema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['readNotificationsDays', 'importFilesDays'],
+      properties: { readNotificationsDays: { type: 'integer', minimum: 30, maximum: 3650 }, importFilesDays: { type: 'integer', minimum: 1, maximum: 365 } },
+    },
+    default: { readNotificationsDays: 180, importFilesDays: 30 },
+  },
+  {
     key: 'data_service.field_policy',
     module: 'data_service',
     schemaVersion: 1,

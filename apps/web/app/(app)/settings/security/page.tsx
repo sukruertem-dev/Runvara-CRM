@@ -5,6 +5,7 @@ import { useState, type FormEvent } from 'react';
 import { request } from '../../../../lib/api';
 import { t } from '../../../../lib/i18n';
 import { useAction } from '../../../../lib/use-action';
+import { downloadMyData } from '../../../../lib/transfer';
 import { useApp } from '../../../../lib/app-context';
 import { PageContainer } from '../../../_components/app-shell';
 import { MfaEnrolment } from '../../../_components/mfa-enrol';
@@ -72,6 +73,11 @@ export default function SecurityPage() {
         <p className="muted">{t('security.password.lead')}</p>
         {passwordDone ? <Alert kind="success">{t('security.password.done')}</Alert> : null}
         <PasswordChangeForm onDone={() => { setPasswordDone(true); }} />
+      </section>
+      <section className="card" aria-labelledby="mydata-h">
+        <h2 id="mydata-h">{t('mydata.heading')}</h2>
+        <p className="muted">{t('mydata.lead')}</p>
+        <button type="button" className="btn btn-secondary" data-testid="mydata-download" onClick={() => { void downloadMyData(); }}>{t('mydata.download')}</button>
       </section>
       <p className="links">
         <Link href="/">{t('security.back')}</Link>

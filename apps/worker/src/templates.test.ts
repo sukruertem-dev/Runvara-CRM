@@ -1,7 +1,43 @@
 import { describe, expect, it } from 'vitest';
+import { MailJob } from '@flexa/contracts';
 import { render } from './templates';
 
+/** A filled job of every template (P11a, NFR-09: every e-mail exists in both languages). */
+const SAMPLES: Record<MailJob['template'], Record<string, unknown>> = {
+  verify_email: { displayName: 'Ayşe', url: 'https://x.test/v' },
+  reset_password: { displayName: 'Ayşe', url: 'https://x.test/r' },
+  signup_exists: { loginUrl: 'https://x.test/l', resetUrl: 'https://x.test/r' },
+  invitation: { tenantName: 'Örnek A.Ş.', inviterName: 'Deniz', url: 'https://x.test/i' },
+  notification_digest: { tenantName: 'Örnek A.Ş.', items: [{ title: 'Görev atandı', message: null, url: 'https://x.test/n' }], more: 2, url: 'https://x.test/n' },
+  automation_notice: { tenantName: 'Örnek A.Ş.', subject: 'Konu', body: 'Gövde', url: 'https://x.test/a' },
+  customer_message: { tenantName: 'Örnek A.Ş.', subject: 'Kampanya', body: 'Merhaba' },
+  quota_warning: { tenantName: 'Örnek A.Ş.', dimension: 'users', level: 'soft', used: '9', limit: '10', url: 'https://x.test/q' },
+  support_request: { tenantName: 'Örnek A.Ş.', operatorName: 'Destek', reason: 'Hata', minutes: 60, url: 'https://x.test/s' },
+  quote: { tenantName: 'Örnek A.Ş.', number: 'TK-1', message: 'Ekte', total: '1.000 TL', validUntil: '31.12.2026' },
+};
+
 describe('mail templates', () => {
+  it('every template renders in Turkish and English, distinct, with nothing left unfilled', () => {
+    const templates = MailJob.options.map((o) => o.shape.template.value);
+    expect(templates.sort()).toEqual(Object.keys(SAMPLES).sort());
+    for (const template of templates) {
+      const rendered = (['tr-TR', 'en-US'] as const).map((locale) => render(MailJob.parse({
+        template, to: 'a@b.c', locale, vars: SAMPLES[template],
+        ...(template === 'quote' ? { attachment: { fileName: 'TK-1.pdf', mime: 'application/pdf', base64: 'JVBERg==' } } : {}),
+      })));
+      const [tr, en] = rendered;
+      // The subject of an automation notice or a customer message is the sender's own text; the rest is translated.
+      if (template === 'automation_notice' || template === 'customer_message') expect(tr?.text, template).not.toBe(en?.text);
+      else expect(tr?.subject, template).not.toBe(en?.subject);
+      for (const m of rendered) {
+        for (const part of [m.subject, m.text, m.html]) {
+          expect(part.length, template).toBeGreaterThan(3);
+          expect(part, template).not.toMatch(/undefined|\[object Object\]|\$\{/);
+        }
+      }
+    }
+  });
+
   it('renders Turkish and English with the action link in text and HTML', () => {
     const url = 'https://app.flexa.test/verify-email?token=abc';
     const tr = render({ template: 'verify_email', to: 'a@b.c', locale: 'tr-TR', vars: { displayName: 'Ayşe', url } });

@@ -165,7 +165,7 @@ export const ordersEn: Record<keyof typeof ordersTr, string> = {
   'b2corder.shipTo': 'Delivery address',
   'b2corder.removeLine': 'Remove line: {name}',
   'b2corder.priceHint': 'Prices come from the B2C price list, tax from the product.',
-  'b2corder.picked': '{count} orders selected',
+  'b2corder.picked': '{count, plural, one {# order selected} other {# orders selected}}',
   'b2corder.pick': 'Select: {number}',
   'b2corder.bulkStep': 'Bulk action',
   'b2corder.bulkRun': 'Apply',

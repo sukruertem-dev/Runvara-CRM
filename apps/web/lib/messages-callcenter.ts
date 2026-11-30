@@ -204,7 +204,7 @@ export const callCenterEn: Record<keyof typeof callCenterTr, string> = {
   'cc.conn.last': 'Last reconciled: {when}',
   'cc.conn.never': 'Not reconciled yet',
   'cc.conn.reconcile': 'Compare now',
-  'cc.conn.done': 'Compared: {n} system records.',
+  'cc.conn.done': '{n, plural, one {Compared: # system record.} other {Compared: # system records.}}',
   'cc.conn.runs': 'Recent reconciliations',
   'cc.conn.when': 'When',
   'cc.conn.trigger': 'Why',
