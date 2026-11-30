@@ -10,6 +10,7 @@ import { formatDate, formatNumber } from '../../../lib/format';
 import { t } from '../../../lib/i18n';
 import { useDirectorySearch } from '../../../lib/tasks';
 import { PageContainer } from '../../_components/app-shell';
+import { LeaderboardSection } from './leaderboard';
 
 // Sales targets and attainment (TRK-02, docs/p8-plan.md §10–11).
 
@@ -49,6 +50,7 @@ export default function TargetsPage() {
           {list.data.data.map((x) => <TargetCard key={x.id} x={x} onEdit={() => { setEditing(x); }} onRemove={() => { setRemoving(x); }} />)}
         </ul>
       )}
+      <LeaderboardSection />
       {editing === 'new' ? <CreateDialog onClose={() => { setEditing(null); }} /> : editing ? <EditDialog x={editing} onClose={() => { setEditing(null); }} /> : null}
       {removing ? <RemoveDialog x={removing} onClose={() => { setRemoving(null); }} /> : null}
     </PageContainer>

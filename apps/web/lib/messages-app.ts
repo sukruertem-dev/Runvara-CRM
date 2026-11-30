@@ -288,7 +288,7 @@ export const appEn: Record<keyof typeof appTr, string> = {
   'menu.pipeline': 'Pipeline',
   'menu.orders': 'Orders',
   'menu.targets': 'Targets',
-  'menu.manager': 'Manager cockpit',
+  'menu.manager': 'Manager board',
   'menu.calls': 'Calls',
   'menu.wallboard': 'Wallboard',
   'menu.campaigns': 'Dialer lists',
