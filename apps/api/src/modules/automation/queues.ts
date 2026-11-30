@@ -34,6 +34,7 @@ import { fairProcessor, TenantSemaphore } from './fairness';
 import { AutomationRunner, EVENT_ATTEMPTS } from './runner.service';
 import { SavedReportsService } from '../reports/saved.service';
 import { ReportSummaryService } from '../reports/summary.service';
+import { DialerCampaignsService } from '../dialer/campaigns.service';
 
 export const SCHEDULE_QUEUE = 'automation-schedule';
 export const SLA_CHECK_QUEUE = 'sla-check';
@@ -93,6 +94,7 @@ export class AutomationQueues implements OnModuleInit, OnApplicationShutdown {
     private readonly userPrivacy: UserPrivacyService,
     private readonly savedReports: SavedReportsService,
     private readonly reportSummary: ReportSummaryService,
+    private readonly dialer: DialerCampaignsService,
   ) {
     this.events = new Queue(EVENTS_QUEUE, { connection: redis, defaultJobOptions: EVENT_JOB_OPTIONS });
     this.shards = Array.from({ length: env.EVENT_SHARDS }, (_, i) => new Queue(eventShardQueue(i), { connection: redis, defaultJobOptions: EVENT_JOB_OPTIONS }));
@@ -167,6 +169,7 @@ export class AutomationQueues implements OnModuleInit, OnApplicationShutdown {
       else if (job.name === 'privacy-retention') await this.userPrivacy.applyRetention();
       else if (job.name === 'report-schedules') await this.savedReports.runDue();
       else if (job.name === 'report-summary') await this.reportSummary.refreshAll();
+      else if (job.name === 'dialer-pace') await this.dialer.tick();
       else if (job.name === 'quote-deliver') await this.quotes.deliverDue();
       else if (job.name === 'delivery-watch') await this.delivery.watch();
       else if (job.name === 'target-risk') await this.targets.scanRisk();
@@ -208,6 +211,8 @@ export class AutomationQueues implements OnModuleInit, OnApplicationShutdown {
     // (`reporting.mv.refresh`, */15).
     void this.slaCheckQueue.upsertJobScheduler('report-schedules', { pattern: '*/10 * * * *' }, { name: 'report-schedules' });
     void this.slaCheckQueue.upsertJobScheduler('report-summary', { pattern: '*/15 * * * *' }, { name: 'report-summary' });
+    // P11d: dialer campaigns (catalogue `dialer.campaign.pace`): ended calls recorded, progressive calls placed.
+    void this.slaCheckQueue.upsertJobScheduler('dialer-pace', { every: 60_000 }, { name: 'dialer-pace' });
     // P10c: the Asterisk ARI event connections (one process per provider, by lease).
     if (this.env.TELEPHONY_GATEWAY) this.ariGateway.start();
     void this.slaCheckQueue.upsertJobScheduler('quote-expire', { every: 3_600_000 }, { name: 'quote-expire' });

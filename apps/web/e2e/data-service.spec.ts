@@ -77,6 +77,8 @@ test('Data Servisi istemcisi, alan politikası ve erişim kaydı; Asterisk santr
   await customer('Ayla', `+90533${String((Date.now() + 1) % 10_000_000).padStart(7, '0')}`, true);
   await customer('Bora', `+90533${String((Date.now() + 2) % 10_000_000).padStart(7, '0')}`, false);
   await page.goto('/dialer');
+  // Lists sit next to campaigns (P11d).
+  await page.getByRole('tab', { name: 'Listeler' }).click();
   await page.getByTestId('dl-new').click();
   const dd = page.getByTestId('dl-dialog');
   await dd.getByTestId('dl-name').fill('Kampanya araması');

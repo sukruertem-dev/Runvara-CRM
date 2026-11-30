@@ -1,5 +1,36 @@
 # İlerleme
 
+## P11d — G8: dialer kampanyaları ve kalite (QA) · 2026-11-30 · ✅ (CI PR'da çalışacak)
+
+> `docs/p11-plan.md` §24–28. P11'in son adımı; P11 tamamlandı. Sırada P12.
+
+### Yapılanlar
+- **Dialer kampanyaları** (`/v1/dialer/campaigns`, CC-15):
+  - P10 arama listesinin aranabilir kişileri kuyruğa alınır.
+  - Önizlemeli kip: sıradaki kişi, ara ya da atla.
+  - İlerlemeli kip: hazır her temsilci için tek çağrı, dakikalık işle (B158).
+  - Deneme sınırı ve sonuca göre yeniden deneme kuralı (`dialer.retry_rules`).
+  - Kampanya raporu: sayılar, atlananlar nedene göre, iletişim oranı, temsilci başına.
+- **Arama anı denetimi** (AC-G8-3): her aramadan hemen önce DNC, B2C rıza ve arama saatleri yeniden denetlenir (B157). Geçmeyen arama santrale gitmez; DNC ve rıza nedeniyle kişi kalıcı olarak atlanır.
+- **Kalite** (`/v1/qa`, CC-17):
+  - Sürümlü formlar (ağırlık, ölçek ya da evet/hayır, kritik ölçüt).
+  - Kapsam içinde rastgele örnekleme.
+  - Ağırlıklı puan; kritik hata puanı 0 yapar.
+  - Koçluk notunda yalnızca değerlendirmeyi görebilen anılır (B159).
+  - Temsilci onayı ve yanıtı; temsilci başına özet.
+- **Katalog:** kullanılmayan üç izin kaldırıldı (B156).
+- **Ekranlar:**
+  - `/dialer`: Kampanyalar, Listeler, Kampanyalarım.
+  - `/qa`: değerlendirilecek, tamamlanan, sonuçlarım, formlar, özet.
+  - `/qa/evaluations/[id]`.
+- **Göç:** `0034_dialer_qa.sql`.
+
+### Testler
+- API entegrasyon:
+  - `dialer.int.test.ts` (2 test): önizlemeli kipte DNC, geri alınan rıza ve arama saati; yeniden deneme ve sınır; ilerlemeli kip.
+  - `qa.int.test.ts`: form, örnekleme, puan, bahsetme, onay, kapsam.
+- E2E: yeni `dialer-qa.spec.ts` (axe dahil).
+
 ## P11c — G8: yönetici paneli, yeniden atama, devir, ekip aktivitesi, wallboard kuyrukları, liderlik tablosu · 2026-11-30 · ✅ (CI PR'da çalışacak)
 
 > `docs/p11-plan.md` §15–23. P11'in üçüncü adımı; sırada P11d (dialer ve QA).

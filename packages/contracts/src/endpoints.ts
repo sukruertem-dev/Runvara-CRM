@@ -21,6 +21,7 @@ import * as SR from './search';
 import * as TR from './transfer';
 import * as RP from './reports';
 import * as MG from './manager';
+import * as DQ from './dialer-qa';
 
 export type HttpMethod = 'get' | 'post' | 'put' | 'patch' | 'delete';
 export type AuthMode = 'none' | 'access' | 'tenant' | 'refresh_cookie';
@@ -511,6 +512,27 @@ export const ENDPOINTS: readonly EndpointSpec[] = [
   { method: 'get', path: '/v1/manager/handovers', summary: 'Hand-overs done (?userId=)', tag: 'manager', auth: 'tenant', responses: { 200: MG.HandoverListResponse }, errors: [400, 401, 403, 404] },
   { method: 'get', path: '/v1/wallboard/queues', summary: 'Queues the caller may watch: waiting now, and today’s offered, answered, abandoned, service level and ASA', tag: 'calls', auth: 'tenant', responses: { 200: MG.WallboardQueues }, errors: [401, 403, 404] },
   { method: 'get', path: '/v1/leaderboard', summary: 'Ranking by one measure when the workspace turned the leaderboard on (?metric=&period=)', tag: 'targets', auth: 'tenant', responses: { 200: MG.Leaderboard }, errors: [400, 401, 403, 404] },
+  { method: 'get', path: '/v1/dialer/campaigns', summary: 'Campaigns the caller manages, with progress', tag: 'dialer', auth: 'tenant', responses: { 200: DQ.DialerCampaignListResponse }, errors: [401, 403, 404] },
+  { method: 'post', path: '/v1/dialer/campaigns', summary: 'Create a campaign over a dialer list (draft)', tag: 'dialer', auth: 'tenant', body: DQ.DialerCampaignCreate, responses: { 201: DQ.DialerCampaignView }, errors: [400, 401, 403, 404, 409, 422] },
+  { method: 'get', path: '/v1/dialer/campaigns/{id}', summary: 'A campaign with its report', tag: 'dialer', auth: 'tenant', responses: { 200: DQ.DialerCampaignView }, errors: [401, 403, 404] },
+  { method: 'patch', path: '/v1/dialer/campaigns/{id}', summary: 'Change a campaign (If-Match)', tag: 'dialer', auth: 'tenant', body: DQ.DialerCampaignPatch, responses: { 200: DQ.DialerCampaignView }, errors: [400, 401, 403, 404, 409, 412, 422, 428] },
+  { method: 'post', path: '/v1/dialer/campaigns/{id}/start', summary: 'Start (or resume) a campaign: its list’s callable contacts are queued', tag: 'dialer', auth: 'tenant', responses: { 200: DQ.DialerCampaignView }, errors: [401, 403, 404, 409] },
+  { method: 'post', path: '/v1/dialer/campaigns/{id}/pause', summary: 'Pause a running campaign', tag: 'dialer', auth: 'tenant', responses: { 200: DQ.DialerCampaignView }, errors: [401, 403, 404, 409] },
+  { method: 'post', path: '/v1/dialer/campaigns/{id}/finish', summary: 'Finish a campaign; nothing more is called', tag: 'dialer', auth: 'tenant', responses: { 200: DQ.DialerCampaignView }, errors: [401, 403, 404, 409] },
+  { method: 'get', path: '/v1/dialer/my-campaigns', summary: 'Campaigns the caller is an agent of', tag: 'dialer', auth: 'tenant', responses: { 200: DQ.DialerAgentCampaignList }, errors: [401, 403, 404] },
+  { method: 'post', path: '/v1/dialer/campaigns/{id}/next', summary: 'Preview mode: reserve the next due contact for the caller', tag: 'dialer', auth: 'tenant', responses: { 200: DQ.DialerNext }, errors: [401, 403, 404, 409] },
+  { method: 'post', path: '/v1/dialer/entries/{id}/dial', summary: 'Call the reserved contact; DNC, consent and calling hours are checked at this moment', tag: 'dialer', auth: 'tenant', responses: { 200: DQ.DialerEntryView }, errors: [401, 403, 404, 409, 422, 503] },
+  { method: 'post', path: '/v1/dialer/entries/{id}/skip', summary: 'Leave the reserved contact out of the campaign', tag: 'dialer', auth: 'tenant', responses: { 200: DQ.DialerEntryView }, errors: [401, 403, 404, 409] },
+  { method: 'get', path: '/v1/qa/forms', summary: 'Evaluation forms', tag: 'qa', auth: 'tenant', responses: { 200: DQ.QaFormListResponse }, errors: [401, 403, 404] },
+  { method: 'post', path: '/v1/qa/forms', summary: 'Create an evaluation form', tag: 'qa', auth: 'tenant', body: DQ.QaFormInput, responses: { 201: DQ.QaFormView }, errors: [400, 401, 403, 404, 409] },
+  { method: 'put', path: '/v1/qa/forms/{id}', summary: 'Change a form: a new version (If-Match); past evaluations keep theirs', tag: 'qa', auth: 'tenant', body: DQ.QaFormInput, responses: { 200: DQ.QaFormView }, errors: [400, 401, 403, 404, 409, 412, 428] },
+  { method: 'post', path: '/v1/qa/samples', summary: 'Pick calls to evaluate at random, per agent, within the caller’s scope', tag: 'qa', auth: 'tenant', body: DQ.QaSampleRequest, responses: { 201: DQ.QaSampleResult }, errors: [400, 401, 403, 404] },
+  { method: 'get', path: '/v1/qa/evaluations', summary: 'Evaluations: to score, scored, the caller’s own results (?box=&agentId=)', tag: 'qa', auth: 'tenant', responses: { 200: DQ.QaEvaluationListResponse }, errors: [400, 401, 403, 404] },
+  { method: 'get', path: '/v1/qa/evaluations/{id}', summary: 'An evaluation', tag: 'qa', auth: 'tenant', responses: { 200: DQ.QaEvaluationView }, errors: [401, 403, 404] },
+  { method: 'put', path: '/v1/qa/evaluations/{id}', summary: 'Score an evaluation with a coaching note (If-Match); mentions notify who may read it', tag: 'qa', auth: 'tenant', body: DQ.QaScoreInput, responses: { 200: DQ.QaEvaluationView }, errors: [400, 401, 403, 404, 409, 412, 422, 428] },
+  { method: 'get', path: '/v1/qa/evaluations/{id}/mentionable', summary: 'People who may be mentioned in the coaching note: those who may read the evaluation (?q=)', tag: 'qa', auth: 'tenant', responses: { 200: R.MentionableResponse }, errors: [401, 403, 404] },
+  { method: 'post', path: '/v1/qa/evaluations/{id}/acknowledge', summary: 'The evaluated agent acknowledges the result, with a response', tag: 'qa', auth: 'tenant', body: DQ.QaAcknowledge, responses: { 200: DQ.QaEvaluationView }, errors: [400, 401, 403, 404, 409] },
+  { method: 'get', path: '/v1/qa/summary', summary: 'Evaluations, average score and critical fails per agent in scope', tag: 'qa', auth: 'tenant', responses: { 200: DQ.QaSummary }, errors: [401, 403, 404] },
   { method: 'get', path: '/v1/dialer/lists', summary: 'Dialer lists in scope', tag: 'dialer', auth: 'tenant', responses: { 200: DS.DialerListListResponse }, errors: [401, 403, 404] },
   { method: 'post', path: '/v1/dialer/lists', summary: 'Add a dialer list', tag: 'dialer', auth: 'tenant', body: DS.DialerListCreate, responses: { 201: DS.DialerListView }, errors: [400, 401, 403, 404, 409, 422] },
   { method: 'patch', path: '/v1/dialer/lists/{id}', summary: 'Change a dialer list (If-Match)', tag: 'dialer', auth: 'tenant', body: DS.DialerListPatch, responses: { 200: DS.DialerListView }, errors: [400, 401, 403, 404, 409, 412, 422, 428] },

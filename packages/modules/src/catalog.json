@@ -951,16 +951,8 @@
           "labelKey": "permission.dialer.campaign.manage"
         },
         {
-          "key": "dialer.campaign.run",
-          "labelKey": "permission.dialer.campaign.run"
-        },
-        {
           "key": "dialer.list.manage",
           "labelKey": "permission.dialer.list.manage"
-        },
-        {
-          "key": "dialer.dnc.manage",
-          "labelKey": "permission.dialer.dnc.manage"
         }
       ],
       "resources": [],
@@ -976,7 +968,8 @@
           "path": "/dialer",
           "icon": "phone-outgoing",
           "requires": [
-            "dialer.campaign.manage"
+            "dialer.campaign.manage",
+            "call_center.call.place"
           ]
         }
       ],
@@ -1026,10 +1019,6 @@
         {
           "key": "call_qa.evaluation.read",
           "labelKey": "permission.call_qa.evaluation.read"
-        },
-        {
-          "key": "call_qa.form.manage",
-          "labelKey": "permission.call_qa.form.manage"
         }
       ],
       "resources": [

@@ -78,7 +78,7 @@
 | `callback.queued` (P10b) | call_center | callbackId, userIds (hazır temsilciler) | geri arama kuyruğu |
 | `telephony.connection_lost` / `telephony.connection_restored` | call_center | userIds (sağlayıcının temsilcileri) | arayüz elle kayıt modu, mutabakat |
 | `telephony.reconciliation_completed` | call_center | created, corrected | rapor, audit |
-| `dialer.attempt.completed` / `dialer.campaign.finished` | dialer | outcome, blockedReason | kampanya raporu |
+| `dialer.attempt.completed` / `dialer.campaign.finished` | dialer | campaignId, callId, outcome, attempt (campaign.finished: boş) | kampanya raporu |
 | `qa.evaluation.completed` | call_qa | score | bildirim (temsilci) |
 | `dataservice.lookup.field_denied` | data_service | fields[] (kaynak: istemci) | audit, webhook (SCN-20) |
 | `import.progress` | core | userIds (yükleyen), processed, total, finished? | içe aktarma ekranı (SSE) |

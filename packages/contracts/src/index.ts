@@ -25,5 +25,6 @@ export * from './search';
 export * from './transfer';
 export * from './reports';
 export * from './manager';
+export * from './dialer-qa';
 export * from './report-labels';
 export * from './pricing';
