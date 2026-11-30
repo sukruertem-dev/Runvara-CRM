@@ -233,7 +233,9 @@ matrix_a:
   - id: A20
     label: Raporları görüntüleme
     module: core
-    permissions: [reports.view]
+    # The builder and schedules follow the same scope (B148): whoever sees reports may build and schedule within what
+    # they see; a schedule's recipients each get their own scope (ADR-0028 §7). The module gate is the /v1/reports prefix.
+    permissions: [reports.view, reports.builder.use, reports.schedule.manage]
     cells: { admin: "● tüm", manager: "◐ ekip ve segmentleri", sales_rep: "◐ kendi", call_agent: "◐ kendi", analyst: "R tüm (segment dahilinde)" }
     grants:
       admin:      { mode: full, scope: all }

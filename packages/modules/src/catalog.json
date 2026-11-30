@@ -90,6 +90,14 @@
           "labelKey": "permission.reports.export"
         },
         {
+          "key": "reports.builder.use",
+          "labelKey": "permission.reports.builder.use"
+        },
+        {
+          "key": "reports.schedule.manage",
+          "labelKey": "permission.reports.schedule.manage"
+        },
+        {
           "key": "dashboards.customize",
           "labelKey": "permission.dashboards.customize"
         },
@@ -1229,16 +1237,7 @@
           "core"
         ]
       ],
-      "permissions": [
-        {
-          "key": "reports.builder.use",
-          "labelKey": "permission.reports.builder.use"
-        },
-        {
-          "key": "reports.schedule.manage",
-          "labelKey": "permission.reports.schedule.manage"
-        }
-      ],
+      "permissions": [],
       "resources": [],
       "routes": {
         "apiPrefixes": [

@@ -133,6 +133,9 @@ export const UI_CAPABILITIES = [
   'data_service.client.manage',
   'data_service.access_log.read',
   'dialer.list.manage',
+  'reports.view',
+  'reports.builder.use',
+  'reports.schedule.manage',
   'reports.export',
   'mentions.create',
 ] as const;
@@ -332,6 +335,22 @@ export const MailJob = z.discriminatedUnion('template', [
     to: z.string(),
     locale: Locale,
     vars: z.object({ tenantName: z.string(), operatorName: z.string(), reason: z.string(), minutes: z.number().int(), url: z.url() }),
+  }),
+  z.object({
+    template: z.literal('scheduled_report'),
+    to: z.string(),
+    locale: Locale,
+    vars: z.object({
+      tenantName: z.string(),
+      reportName: z.string(),
+      period: z.string(),
+      /** Only what the recipient may see: the report is computed with their rights. */
+      sections: z.array(z.object({ title: z.string(), lines: z.array(z.string()).max(10), more: z.number().int() })).max(12),
+      /** Why no file is attached when one was asked for (the recipient may not export), else null. */
+      noAttachment: z.enum(['not_allowed', 'too_many_rows']).nullable(),
+      url: z.url(),
+    }),
+    attachment: z.object({ fileName: z.string().max(120), mime: z.literal('text/csv'), base64: z.string().max(4_000_000) }).optional(),
   }),
   z.object({
     template: z.literal('quote'),

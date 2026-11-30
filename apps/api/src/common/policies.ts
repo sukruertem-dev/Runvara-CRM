@@ -10,6 +10,7 @@ type Json = JsonObject;
 const FROM_SETTINGS: Record<string, Record<string, string>> = {
   'call_center.recording_policy': { recording_listen_enabled: 'listenTeam', recording_listen_own_enabled: 'listenOwn' },
   'call_center.monitoring_policy': { live_monitoring_enabled: 'enabled' },
+  'reporting.export_policy': { report_export_enabled: 'enabled' },
 };
 
 export async function loadEnabledPolicies(tx: Db): Promise<Set<string>> {

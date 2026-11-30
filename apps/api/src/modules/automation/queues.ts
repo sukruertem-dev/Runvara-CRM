@@ -32,6 +32,8 @@ import { UsageService } from '../usage/usage.service';
 import { eventBackoff } from './backoff';
 import { fairProcessor, TenantSemaphore } from './fairness';
 import { AutomationRunner, EVENT_ATTEMPTS } from './runner.service';
+import { SavedReportsService } from '../reports/saved.service';
+import { ReportSummaryService } from '../reports/summary.service';
 
 export const SCHEDULE_QUEUE = 'automation-schedule';
 export const SLA_CHECK_QUEUE = 'sla-check';
@@ -89,6 +91,8 @@ export class AutomationQueues implements OnModuleInit, OnApplicationShutdown {
     private readonly dsClients: DsClientsService,
     private readonly imports: RecordImportService,
     private readonly userPrivacy: UserPrivacyService,
+    private readonly savedReports: SavedReportsService,
+    private readonly reportSummary: ReportSummaryService,
   ) {
     this.events = new Queue(EVENTS_QUEUE, { connection: redis, defaultJobOptions: EVENT_JOB_OPTIONS });
     this.shards = Array.from({ length: env.EVENT_SHARDS }, (_, i) => new Queue(eventShardQueue(i), { connection: redis, defaultJobOptions: EVENT_JOB_OPTIONS }));
@@ -161,6 +165,8 @@ export class AutomationQueues implements OnModuleInit, OnApplicationShutdown {
       else if (job.name === 'ds-log-prune') await this.dsClients.prune();
       else if (job.name === 'record-imports') await this.imports.sweep();
       else if (job.name === 'privacy-retention') await this.userPrivacy.applyRetention();
+      else if (job.name === 'report-schedules') await this.savedReports.runDue();
+      else if (job.name === 'report-summary') await this.reportSummary.refreshAll();
       else if (job.name === 'quote-deliver') await this.quotes.deliverDue();
       else if (job.name === 'delivery-watch') await this.delivery.watch();
       else if (job.name === 'target-risk') await this.targets.scanRisk();
@@ -198,6 +204,10 @@ export class AutomationQueues implements OnModuleInit, OnApplicationShutdown {
     // P11a: record imports waiting, or left by a process that died.
     void this.slaCheckQueue.upsertJobScheduler('record-imports', { every: 60_000 }, { name: 'record-imports' });
     void this.slaCheckQueue.upsertJobScheduler('privacy-retention', { every: 86_400_000 }, { name: 'privacy-retention' });
+    // P11b (ADR-0028): scheduled report e-mails (catalogue `reporting.scheduled.send`, */10) and the daily summary
+    // (`reporting.mv.refresh`, */15).
+    void this.slaCheckQueue.upsertJobScheduler('report-schedules', { pattern: '*/10 * * * *' }, { name: 'report-schedules' });
+    void this.slaCheckQueue.upsertJobScheduler('report-summary', { pattern: '*/15 * * * *' }, { name: 'report-summary' });
     // P10c: the Asterisk ARI event connections (one process per provider, by lease).
     if (this.env.TELEPHONY_GATEWAY) this.ariGateway.start();
     void this.slaCheckQueue.upsertJobScheduler('quote-expire', { every: 3_600_000 }, { name: 'quote-expire' });

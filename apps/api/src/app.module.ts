@@ -3,7 +3,7 @@ import { APP_FILTER, APP_INTERCEPTOR } from '@nestjs/core';
 import { KeyRing, TokenSigner } from '@flexa/security';
 import { ProblemFilter } from './common/problem.filter';
 import { AccessGuard, TenantGuard } from './common/guards';
-import { DB, ENV, KEYRING, MAILER, REDIS, SCANNER, SIGNER, STORAGE, type ApiDeps } from './infra/tokens';
+import { DB, ENV, KEYRING, MAILER, REDIS, REPORT_DB, SCANNER, SIGNER, STORAGE, type ApiDeps } from './infra/tokens';
 import { AuthController } from './modules/auth/auth.controller';
 import { AuthService } from './modules/auth/auth.service';
 import { SessionService } from './modules/auth/session.service';
@@ -78,6 +78,12 @@ import { DataExportService } from './modules/transfer/data-export.service';
 import { RecordImportService } from './modules/transfer/record-import.service';
 import { UserPrivacyService } from './modules/privacy/user-privacy.service';
 import { UserPrivacyController } from './modules/privacy/user-privacy.controller';
+import { ReportsController } from './modules/reports/reports.controller';
+import { ReportExportService } from './modules/reports/report-export';
+import { ReportReadModel } from './modules/reports/read-model';
+import { ReportsService } from './modules/reports/reports.service';
+import { SavedReportsService } from './modules/reports/saved.service';
+import { ReportSummaryService } from './modules/reports/summary.service';
 import { ExportsController, ImportsController } from './modules/transfer/transfer.controller';
 import { QuotesController } from './modules/quotes/quotes.controller';
 import { QuotesService } from './modules/quotes/quotes.service';
@@ -116,10 +122,11 @@ export class AppModule {
         // Operation routes first: Fastify matches static segments before parameters either way, but keep it explicit.
         CrmOperationsController, AccountsController, ContactsController, LeadsController, OpportunitiesController, CasesController, NotesController,
         AccessAdminController, ...SHARES_CONTROLLERS,
-        GovernanceController, RecordItemsController, ...RECORD_EXTRAS_CONTROLLERS, AutomationController, IntegrationsController, BundleController, UsageController, OperatorController, SupportAccessController, PrivacyController, CatalogController, ApprovalsController, QuotesController, B2bController, ForecastController, CustomersController, OrdersController, CampaignsController, TelephonyController, TelephonyWebhookController, CallsController, CallCenterController, RecordingAudioController, DataServiceController, DataServiceClientsController, DialerListsController, SearchController, ExportsController, ImportsController, UserPrivacyController],
+        GovernanceController, RecordItemsController, ...RECORD_EXTRAS_CONTROLLERS, AutomationController, IntegrationsController, BundleController, UsageController, OperatorController, SupportAccessController, PrivacyController, CatalogController, ApprovalsController, QuotesController, B2bController, ForecastController, CustomersController, OrdersController, CampaignsController, TelephonyController, TelephonyWebhookController, CallsController, CallCenterController, RecordingAudioController, DataServiceController, DataServiceClientsController, DialerListsController, SearchController, ExportsController, ImportsController, UserPrivacyController, ReportsController],
       providers: [
         { provide: ENV, useValue: deps.env },
         { provide: DB, useValue: deps.db },
+        { provide: REPORT_DB, useValue: deps.reportDb ?? deps.db },
         { provide: REDIS, useValue: deps.redis },
         { provide: MAILER, useValue: deps.mailer },
         { provide: SIGNER, useValue: TokenSigner.fromBase64(deps.env.JWT_PRIVATE_KEY_B64, deps.env.JWT_ISSUER) },
@@ -161,6 +168,11 @@ export class AppModule {
         DataExportService,
         RecordImportService,
         UserPrivacyService,
+        ReportReadModel,
+        ReportsService,
+        SavedReportsService,
+        ReportExportService,
+        ReportSummaryService,
         PricingService,
         ProvisioningService,
         AuthService,

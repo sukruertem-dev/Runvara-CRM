@@ -61,6 +61,15 @@ export const apiEnvSchema = commonEnvSchema.extend({
   EVENT_CONSUMERS: bool.default(false),
   /** Events of one tenant processed at the same time in a shard (TEN-10 queue fairness). */
   EVENT_TENANT_CONCURRENCY: z.coerce.number().int().min(1).max(64).default(2),
+  /** Reports (ADR-0028): a read replica for report queries; without it they use the primary, in a pool of their own. */
+  REPORT_DATABASE_URL: blank(z.url({ protocol: /^postgres(ql)?$/ })),
+  REPORT_POOL_MAX: z.coerce.number().int().min(1).max(100).default(6),
+  /** Longest a report query may run (read-only transaction). */
+  REPORT_STATEMENT_TIMEOUT_MS: z.coerce.number().int().min(1000).max(120_000).default(15_000),
+  /** Reports of one tenant computed at the same time; more wait up to two seconds, then 429 REPORT_BUSY. */
+  REPORT_TENANT_CONCURRENCY: z.coerce.number().int().min(1).max(32).default(3),
+  /** How long a computed report is served from the cache (per person, rights version and query). 0 = no cache. */
+  REPORT_CACHE_SECONDS: z.coerce.number().int().min(0).max(3600).default(120),
   /** Scales every plan's API rate (operations knob; 1 = the plan as sold). */
   TENANT_RATE_LIMIT_MULTIPLIER: z.coerce.number().positive().max(1000).default(1),
   /** Development/test only: webhook deliveries may target http://localhost receivers. */

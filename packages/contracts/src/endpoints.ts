@@ -19,6 +19,7 @@ import * as TL from './telephony';
 import * as DS from './dataservice';
 import * as SR from './search';
 import * as TR from './transfer';
+import * as RP from './reports';
 
 export type HttpMethod = 'get' | 'post' | 'put' | 'patch' | 'delete';
 export type AuthMode = 'none' | 'access' | 'tenant' | 'refresh_cookie';
@@ -486,6 +487,19 @@ export const ENDPOINTS: readonly EndpointSpec[] = [
   { method: 'post', path: '/v1/imports/{id}/run', summary: 'Write the rows in the background with the caller’s rights', tag: 'transfer', auth: 'tenant', body: TR.ImportStart, responses: { 202: TR.ImportView }, errors: [400, 401, 403, 404, 409] },
   { method: 'post', path: '/v1/imports/{id}/cancel', summary: 'Stop an import (rows already written stay)', tag: 'transfer', auth: 'tenant', responses: { 200: TR.ImportView }, errors: [401, 404, 409] },
   { method: 'get', path: '/v1/imports/{id}/errors.csv', summary: 'Failed rows of the last run or dry run (line, field, message)', tag: 'transfer', auth: 'tenant', responses: { 200: null }, errors: [401, 404] },
+  { method: 'get', path: '/v1/reports/catalog', summary: 'Data sets, measures, dimensions and ready reports the caller may use', tag: 'reports', auth: 'tenant', responses: { 200: RP.ReportCatalog }, errors: [401, 403, 404] },
+  { method: 'post', path: '/v1/reports/run', summary: 'Run a builder query within the caller’s scope', tag: 'reports', auth: 'tenant', body: RP.ReportQuery, responses: { 200: RP.ReportResult }, errors: [400, 401, 403, 404, 429] },
+  { method: 'get', path: '/v1/reports/ready/{key}', summary: 'Run a ready report (?preset=&from=&until=)', tag: 'reports', auth: 'tenant', responses: { 200: RP.ReportResult }, errors: [400, 401, 403, 404, 429] },
+  { method: 'post', path: '/v1/reports/export', summary: 'A report as CSV or XLSX under the export policy (row limit, watermark), audited; refusals are audited too', tag: 'reports', auth: 'tenant', body: RP.ReportExportRequest, responses: { 200: null }, errors: [400, 401, 403, 404, 422, 429] },
+  { method: 'get', path: '/v1/reports/saved', summary: 'Saved reports: the caller’s own and the shared ones', tag: 'reports', auth: 'tenant', responses: { 200: RP.SavedReportListResponse }, errors: [401, 403, 404] },
+  { method: 'post', path: '/v1/reports/saved', summary: 'Save a report definition', tag: 'reports', auth: 'tenant', body: RP.SavedReportCreate, responses: { 201: RP.SavedReportView }, errors: [400, 401, 403, 404] },
+  { method: 'get', path: '/v1/reports/saved/{id}', summary: 'A saved report', tag: 'reports', auth: 'tenant', responses: { 200: RP.SavedReportView }, errors: [401, 403, 404] },
+  { method: 'patch', path: '/v1/reports/saved/{id}', summary: 'Change a saved report (If-Match)', tag: 'reports', auth: 'tenant', body: RP.SavedReportPatch, responses: { 200: RP.SavedReportView }, errors: [400, 401, 403, 404, 412, 428] },
+  { method: 'delete', path: '/v1/reports/saved/{id}', summary: 'Delete a saved report and its schedule', tag: 'reports', auth: 'tenant', responses: { 204: null }, errors: [401, 403, 404] },
+  { method: 'get', path: '/v1/reports/saved/{id}/result', summary: 'Run a saved report with the caller’s rights', tag: 'reports', auth: 'tenant', responses: { 200: RP.ReportResult }, errors: [400, 401, 403, 404, 429] },
+  { method: 'put', path: '/v1/reports/saved/{id}/schedule', summary: 'Schedule a saved report by e-mail; each recipient receives it with their own rights', tag: 'reports', auth: 'tenant', body: RP.ReportScheduleInput, responses: { 200: RP.ReportScheduleView }, errors: [400, 401, 403, 404, 422] },
+  { method: 'delete', path: '/v1/reports/saved/{id}/schedule', summary: 'Stop sending a saved report', tag: 'reports', auth: 'tenant', responses: { 204: null }, errors: [401, 403, 404] },
+  { method: 'get', path: '/v1/reports/saved/{id}/deliveries', summary: 'What the schedule sent to whom, and who was skipped and why', tag: 'reports', auth: 'tenant', responses: { 200: RP.ReportDeliveryListResponse }, errors: [401, 403, 404] },
   { method: 'get', path: '/v1/me/data-export', summary: 'The caller’s personal data in this workspace (KVKK/GDPR access right), audited', tag: 'me', auth: 'tenant', responses: { 200: TR.UserDataExport }, errors: [401] },
   { method: 'post', path: '/v1/users/{id}/erase', summary: 'Erase a member: owned records to another member, membership suspended, personal data anonymized when in no other workspace', tag: 'users', auth: 'tenant', body: TR.UserErase, responses: { 200: TR.UserEraseResult }, errors: [400, 401, 403, 404, 409] },
   { method: 'get', path: '/v1/dialer/lists', summary: 'Dialer lists in scope', tag: 'dialer', auth: 'tenant', responses: { 200: DS.DialerListListResponse }, errors: [401, 403, 404] },

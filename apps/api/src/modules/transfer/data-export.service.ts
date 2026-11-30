@@ -3,7 +3,6 @@ import type { DbHandle } from '@flexa/db';
 import { BOM, csvLine, XlsxWriter, type Cell } from '@flexa/tabular';
 import { PassThrough } from 'node:stream';
 import { audit } from '../../common/audit';
-import { authorize } from '../../common/authorize';
 import type { ListQuery } from '../../common/keyset-list';
 import { ProblemError } from '../../common/problem';
 import { dbCtx, type TenantRequestContext } from '../../common/request-context';
@@ -13,14 +12,15 @@ import { isCrmType, type CrmType } from '../crm/crm-objects';
 import { hiddenFields } from '../../common/record-access';
 import { loadFieldDefs } from '../tasks/task-fields';
 import { TaskListService } from '../tasks/task-list.service';
+import { ReportExportService } from '../reports/report-export';
 
 // P11a (docs/p11-plan.md §2): a list exported as CSV or XLSX. The rows are the list's own (same RQL filter, record
 // scope and field-level security: the list endpoint builds every page), read page by page and written as they come,
-// so a large export never sits in memory. Needs `reports.export` (its `report_export_enabled` policy applies);
-// each export is audited with what was taken. Row limits and watermarks are the export policy of P11b.
+// so a large export never sits in memory. Needs `reports.export` under the export policy (P11b, MGR-07): Managers
+// and Analysts only while `reporting.export_policy.enabled`; at most `maxRows` rows; the first line names who exported.
+// Each export is audited with what was taken, and each refusal with its reason.
 
 export type ExportType = 'task' | CrmType;
-export const EXPORT_MAX_ROWS = 100_000;
 const PAGE = 200;
 /** Rich text travels as its plain text column; these are left out. */
 const SKIP = new Set(['description', 'version', 'canEdit', 'permissions']);
@@ -54,7 +54,7 @@ function flatten(view: Record<string, unknown>): Record<string, Cell> {
 export class DataExportService {
   private readonly log = new Logger('export');
 
-  constructor(@Inject(DB) private readonly db: DbHandle, private readonly crm: CrmService, private readonly tasks: TaskListService) {}
+  constructor(@Inject(DB) private readonly db: DbHandle, private readonly crm: CrmService, private readonly tasks: TaskListService, private readonly policy: ReportExportService) {}
 
   private page(t: TenantRequestContext, type: ExportType, q: ListQuery): Promise<{ data: Record<string, unknown>[]; page: { nextCursor: string | null; hasMore: boolean } }> {
     return type === 'task' ? this.tasks.list(t, q) : this.crm.list(t, type, q);
@@ -65,7 +65,9 @@ export class DataExportService {
   async start(t: TenantRequestContext, typeRaw: string, query: { q?: string | undefined; sort?: string | undefined; fields?: string | undefined; format: 'csv' | 'xlsx' }, ip: string) {
     if (typeRaw !== 'task' && !isCrmType(typeRaw)) throw new ProblemError('NOT_FOUND');
     const type: ExportType = typeRaw;
-    authorize(t, 'reports.export');
+    const policy = await this.policy.allow(t, { kind: 'list', type }, ip);
+    const max = policy.maxRows;
+    const mark = await this.policy.mark(t, policy, await this.policy.locale(t));
     const base: ListQuery = { ...(query.q ? { q: query.q } : {}), ...(query.sort ? { sort: query.sort } : {}), ...(query.fields ? { fields: query.fields } : {}), limit: String(PAGE) };
     const first = await this.page(t, type, base);
     // Every custom field the caller may see is a column, filled or not on the first page (a field set only on later
@@ -79,19 +81,22 @@ export class DataExportService {
     const stamp = new Date().toISOString().slice(0, 10);
     const run = async (): Promise<number> => {
       let rows = 0;
-      if (xlsx) await xlsx.header(columns);
-      else out.write(BOM + csvLine(columns));
+      // The watermark is the first line; the column names follow it.
+      if (xlsx) {
+        await xlsx.header(mark ? [mark] : columns);
+        if (mark) await xlsx.row(columns);
+      } else out.write(BOM + (mark ? csvLine([mark]) : '') + csvLine(columns));
       let page = first;
       for (;;) {
         for (const v of page.data) {
-          if (rows >= EXPORT_MAX_ROWS) break;
+          if (rows >= max) break;
           const flat = flatten(v);
           const values = columns.map((c) => flat[c] ?? null);
           if (xlsx) await xlsx.row(values);
           else if (!out.write(csvLine(values))) await new Promise((r) => out.once('drain', r));
           rows += 1;
         }
-        if (rows >= EXPORT_MAX_ROWS || !page.page.hasMore || !page.page.nextCursor) break;
+        if (rows >= max || !page.page.hasMore || !page.page.nextCursor) break;
         page = await this.page(t, type, { ...base, cursor: page.page.nextCursor });
       }
       if (xlsx) await xlsx.end();
@@ -99,7 +104,7 @@ export class DataExportService {
     };
     void run().then(async (rows) => {
       out.end();
-      await this.audited(t, type, query, rows, columns, ip, rows >= EXPORT_MAX_ROWS);
+      await this.audited(t, type, query, rows, columns, ip, rows >= max, mark !== null);
     }, (e: unknown) => {
       this.log.warn(`export of ${type} failed: ${(e as Error).message}`);
       out.destroy(e as Error);
@@ -111,10 +116,10 @@ export class DataExportService {
     };
   }
 
-  private async audited(t: TenantRequestContext, type: ExportType, query: { q?: string | undefined; format: string }, rows: number, columns: string[], ip: string, truncated: boolean): Promise<void> {
+  private async audited(t: TenantRequestContext, type: ExportType, query: { q?: string | undefined; format: string }, rows: number, columns: string[], ip: string, truncated: boolean, watermark: boolean): Promise<void> {
     await this.db.withTenant(dbCtx(t), (tx) => audit(tx, t.tenant.id, {
       action: 'data.exported', actorId: t.principal.userId, targetType: type, ip,
-      details: { format: query.format, q: query.q ?? null, rows, columns, truncated },
+      details: { format: query.format, q: query.q ?? null, rows, columns, truncated, watermark },
     })).catch((e: unknown) => { this.log.error(`export audit failed: ${(e as Error).message}`); });
   }
 }
