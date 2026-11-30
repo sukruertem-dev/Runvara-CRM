@@ -183,11 +183,13 @@ export class SavedReportsService {
     return this.db.withTenant(dbCtx(t), async (tx) => {
       const cur = await this.editable(tx, t, id);
       if (cur.version !== version) throw new ProblemError('PRECONDITION_FAILED');
-      await tx.execute(sql`
+      const updated = await tx.execute(sql`
         UPDATE saved_reports SET name = COALESCE(${body.name ?? null}, name), description = COALESCE(${body.description ?? null}, description),
           definition = COALESCE(${body.definition ? JSON.stringify(body.definition) : null}::jsonb, definition), visibility = COALESCE(${body.visibility ?? null}, visibility),
           version = version + 1
-        WHERE id = ${id} AND version = ${version}`);
+        WHERE id = ${id} AND version = ${version} RETURNING id`);
+      // Another change committed between the read and this update: this one loses (412), never succeeds silently.
+      if ((updated.rowCount ?? 0) === 0) throw new ProblemError('PRECONDITION_FAILED');
       const [r] = await this.load(tx, t, sql`sr.id = ${id}`);
       if (!r) throw new ProblemError('NOT_FOUND');
       return this.view(tx, t, r);

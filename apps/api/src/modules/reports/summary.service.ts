@@ -50,7 +50,7 @@ export class ReportSummaryService {
   }
 
   private async refreshDataset(tx: Db, tenantId: string, d: Dataset, calc: { currency: string; tz: string; staleDays: number }): Promise<number> {
-    const definition = summaryDefinition(d);
+    const definition = summaryDefinition(d, calc);
     const state = (await tx.execute<{ definition: string; watermark: string }>(sql`
       SELECT definition, watermark::text AS watermark FROM report_refresh_state WHERE dataset = ${d.key} FOR UPDATE`)).rows[0];
     const [{ now } = { now: '' }] = (await tx.execute<{ now: string }>(sql`SELECT (now() - ${OVERLAP}::interval)::text AS now`)).rows;

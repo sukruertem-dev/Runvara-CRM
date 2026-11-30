@@ -55,7 +55,8 @@ export class ReportsService {
     if (!datasetAvailable(t, d)) return false;
     const v = visibleParts(t, d);
     return s.query.measures.every((m) => v.measures.some((x) => x.key === m))
-      && (s.query.groupBy ?? []).every((g) => g.field in d.dates || v.dimensions.some((x) => x.key === g.field));
+      && (s.query.dateField === undefined || v.dates.includes(s.query.dateField))
+      && (s.query.groupBy ?? []).every((g) => v.dates.includes(g.field) || v.dimensions.some((x) => x.key === g.field));
   }
 
   private readyFor(t: TenantRequestContext, r: ReadyReport): ReadyReport | null {
@@ -75,9 +76,9 @@ export class ReportsService {
           key: d.key,
           labelKey: `report.dataset.${d.key}`,
           defaultDateField: d.defaultDate,
-          dateFields: Object.keys(d.dates),
+          dateFields: v.dates,
           dimensions: [
-            ...Object.keys(d.dates).map((k) => ({ key: k, type: 'date', labelKey: `report.dim.${k}` })),
+            ...v.dates.map((k) => ({ key: k, type: 'date', labelKey: `report.dim.${k}` })),
             ...v.dimensions.map((x) => ({ key: x.key, type: x.type, labelKey: `report.dim.${x.key}`, ...(x.enumValues ? { enumValues: [...x.enumValues] } : {}) })),
           ],
           measures: v.measures.map((m) => ({ key: m.key, type: m.type, labelKey: `report.measure.${m.key}`, summary: m.summary })),
@@ -143,7 +144,7 @@ export class ReportsService {
       for (const s of wanted.sections) {
         if (isSpecial(s)) { sections.push(await runSpecial(tx, cx, s, range, scope)); continue; }
         const p = await plan(tx, cx, s.query, s.current ? null : range);
-        const fresh = summaryEligible(p, scope, this.fullRead(t, p.dataset)) ? await this.freshAt(tx, p.dataset) : null;
+        const fresh = summaryEligible(p, scope, this.fullRead(t, p.dataset)) ? await this.freshAt(tx, p.dataset, cx) : null;
         const out = fresh ? await runSummary(tx, cx, p, fresh) : await runLive(tx, cx, p, scope);
         sections.push(wanted.titleKey ? { ...out, key: s.key, titleKey: `report.section.${s.key}`, chart: s.chart } : out);
       }
@@ -158,8 +159,8 @@ export class ReportsService {
   }
 
   /** When the data set's summary was last refreshed with its current definition; null = not usable. */
-  private async freshAt(tx: Db, d: Dataset): Promise<string | null> {
-    const r = await tx.execute<{ at: Date | string }>(sql`SELECT refreshed_at AS at FROM report_refresh_state WHERE dataset = ${d.key} AND definition = ${summaryDefinition(d)}`);
+  private async freshAt(tx: Db, d: Dataset, calc: Calc): Promise<string | null> {
+    const r = await tx.execute<{ at: Date | string }>(sql`SELECT refreshed_at AS at FROM report_refresh_state WHERE dataset = ${d.key} AND definition = ${summaryDefinition(d, calc)}`);
     const at = r.rows[0]?.at;
     return at ? new Date(at).toISOString() : null;
   }

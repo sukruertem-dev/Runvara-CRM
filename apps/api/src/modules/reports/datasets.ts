@@ -77,6 +77,8 @@ export interface Dataset {
   /** Date fields by name: `timestamptz` expressions unless listed in `plainDates`. */
   dates: Readonly<Record<string, SQL>>;
   plainDates?: ReadonlySet<string>;
+  /** The view field each date shows (field-level security): a hidden one can be neither grouped by nor a period date. */
+  dateFields?: Readonly<Record<string, string>>;
   defaultDate: string;
   /** The date the daily summary is keyed by; none = never summarized. */
   summaryDate?: string;
@@ -134,6 +136,7 @@ const TASKS: Dataset = {
   owner: sql`COALESCE(t.assignee_user_id, t.owner_user_id)`,
   segmentSql: sql`t.segment`,
   dates: { created: sql`t.created_at`, due: sql`t.due_at`, closed: sql`t.closed_at` },
+  dateFields: { created: 'createdAt', due: 'dueAt', closed: 'closedAt' },
   defaultDate: 'created',
   summaryDate: 'created',
   changed: (wm) => sql`t.updated_at > ${wm}`,
@@ -174,6 +177,7 @@ const CASES: Dataset = {
   owner: sql`t.owner_user_id`,
   segmentSql: sql`t.segment`,
   dates: { created: sql`t.created_at`, closed: sql`t.closed_at` },
+  dateFields: { created: 'createdAt', closed: 'closedAt' },
   defaultDate: 'created',
   summaryDate: 'created',
   changed: (wm) => sql`t.updated_at > ${wm}`,
@@ -219,6 +223,7 @@ const OPPORTUNITIES: Dataset = {
   segmentSql: sql`t.segment`,
   dates: { created: sql`t.created_at`, closed: sql`t.closed_at`, expectedClose: sql`t.expected_close` },
   plainDates: new Set(['expectedClose']),
+  dateFields: { created: 'createdAt', closed: 'closedAt', expectedClose: 'expectedClose' },
   defaultDate: 'created',
   summaryDate: 'created',
   // Won and lost amounts at the rate of the day they closed; open ones at today's rate.
@@ -313,8 +318,10 @@ const ORDERS: Dataset = {
     },
     { key: 'discount', type: 'money', money: true, summary: true, parts: () => ({ v: sql`COALESCE(sum((o.totals ->> 'discount')::numeric * fx.rate) FILTER (WHERE ${LIVE}), 0)` }), value: { part: 'v' } },
     // A repeat order: not the customer's first (an order's place in its customer's history never changes).
-    countM('repeatOrders', sql`${LIVE} AND EXISTS (SELECT 1 FROM orders o2 WHERE o2.customer_id = o.customer_id AND o2.segment = 'b2c' AND o2.status <> 'cancelled' AND o2.created_at < o.created_at)`),
-    rateM('repeatRate', sql`${LIVE} AND EXISTS (SELECT 1 FROM orders o2 WHERE o2.customer_id = o.customer_id AND o2.segment = 'b2c' AND o2.status <> 'cancelled' AND o2.created_at < o.created_at)`, LIVE, true),
+    // It depends on the customer's other orders (a cancelled first order makes the next one a first), which the
+    // summary's change tracking does not see: always live.
+    countM('repeatOrders', sql`${LIVE} AND EXISTS (SELECT 1 FROM orders o2 WHERE o2.customer_id = o.customer_id AND o2.segment = 'b2c' AND o2.status <> 'cancelled' AND o2.created_at < o.created_at)`, false),
+    rateM('repeatRate', sql`${LIVE} AND EXISTS (SELECT 1 FROM orders o2 WHERE o2.customer_id = o.customer_id AND o2.segment = 'b2c' AND o2.status <> 'cancelled' AND o2.created_at < o.created_at)`, LIVE, false),
     rateM('returnRate', sql`${LIVE} AND EXISTS (SELECT 1 FROM returns r WHERE r.order_id = o.id AND r.status = 'approved')`, LIVE, false),
     {
       key: 'returnAmount', type: 'money', money: true, summary: false, value: { part: 'v' },
@@ -466,11 +473,13 @@ export function datasetAvailable(t: TenantRequestContext, d: Dataset): boolean {
   return recordScope(t.authz, 'read', d.resource).kind !== 'none';
 }
 
-/** Dimensions and measures the caller may use: those on hidden fields are left out (FLS). */
-export function visibleParts(t: TenantRequestContext, d: Dataset): { dimensions: Dimension[]; measures: Measure[] } {
+/** Dates, dimensions and measures the caller may use: those on hidden fields are left out (FLS). */
+export function visibleParts(t: TenantRequestContext, d: Dataset): { dates: string[]; dimensions: Dimension[]; measures: Measure[] } {
   const hidden = d.fieldType ? hiddenFields(t, d.fieldType) : new Set<string>();
+  const shown = (field: string | undefined): boolean => !field || !hidden.has(field);
   return {
-    dimensions: d.dimensions.filter((x) => !x.field || !hidden.has(x.field)),
-    measures: d.measures.filter((x) => !x.field || !hidden.has(x.field)),
+    dates: Object.keys(d.dates).filter((k) => shown(d.dateFields?.[k])),
+    dimensions: d.dimensions.filter((x) => shown(x.field)),
+    measures: d.measures.filter((x) => shown(x.field)),
   };
 }

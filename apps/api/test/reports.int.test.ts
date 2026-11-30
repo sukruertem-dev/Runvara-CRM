@@ -115,6 +115,13 @@ describe('report scope (AC-G8-1: own team and segments, totals included)', () =>
     const oppMeasures = ((repCat.datasets as Json[]).find((d) => d.key === 'opportunities')?.measures as Json[]).map((x) => x.key);
     expect(oppMeasures).toContain('wonCount');
     expect(oppMeasures).not.toContain('wonAmount');
+    // So does a hidden date: neither a grouping nor the date a period applies to (its values would show through).
+    ok(await w.c.put('/v1/field-policies', { roleId: repRole, resourceType: 'opportunity', field: 'expectedClose', access: 'hidden' }));
+    expect(code(await run(w.rep.c, { dataset: 'opportunities', measures: ['count'], groupBy: [{ field: 'expectedClose', interval: 'month' }] }))).toBe('UNKNOWN_FIELD');
+    expect(code(await run(w.rep.c, { dataset: 'opportunities', measures: ['count'], dateField: 'expectedClose' }))).toBe('UNKNOWN_FIELD');
+    const repDates = (ok(await w.rep.c.get(`${R}/catalog`)).datasets as Json[]).find((d) => d.key === 'opportunities');
+    expect(repDates?.dateFields).toEqual(['created', 'closed']);
+    expect(((repDates?.dimensions ?? []) as Json[]).map((x) => x.key)).not.toContain('expectedClose');
 
     // Bad queries are ordinary errors; the module off is 404 MODULE_DISABLED.
     expect(code(await run(w.c, { dataset: 'tasks', measures: ['nope'] }))).toBe('UNKNOWN_FIELD');
@@ -202,6 +209,23 @@ describe('ready reports and the read model (ADR-0028)', () => {
     expect(busy.body.code).toBe('REPORT_BUSY');
     for (const x of ['a', 'b', 'c']) await slots.release(w.tenantId, x);
     ok(await run(w.c, { dataset: 'tasks', measures: ['count'], filter: 'priority >= 0' }));
+
+    // Money sorts as numbers: 100 before 90 (as text "90.00" would come first).
+    const small = await opp(w.c, { name: 'Küçük', amount: '90' });
+    await win(w.c, small.id);
+    const sorted = ok(await run(w.c, { dataset: 'opportunities', measures: ['wonAmount'], groupBy: [{ field: 'owner' }], filter: 'probability >= 0', sort: { by: 'wonAmount', dir: 'desc' } }));
+    expect(rowsOf(section(sorted)).map(([, v]) => v)).toEqual(['100.00', '90.00']);
+
+    // A new tenant currency or time zone makes the summary unusable until it is rebuilt in them.
+    const wide = { dataset: 'tasks', measures: ['count'], groupBy: [{ field: 'created', interval: 'month' }], period: { preset: 'last90' } };
+    expect(section(ok(await run(w.c, wide))).source).toBe('summary');
+    await sql(`UPDATE tenants SET currency = 'EUR' WHERE id = $1`, [w.tenantId]);
+    expect(section(ok(await run(w.c, wide))).source).toBe('live');
+    await h.app.get(ReportSummaryService).refreshTenant(w.tenantId);
+    // (Another query: the live answer above is cached under the new currency.)
+    const rebuilt = ok(await run(w.c, { ...wide, groupBy: [{ field: 'created', interval: 'week' }] }));
+    expect(rebuilt).toMatchObject({ currency: 'EUR' });
+    expect(section(rebuilt).source).toBe('summary');
   });
 });
 

@@ -55,7 +55,7 @@ export class ReportReadModel {
   /** The cache key of a result: the person, their rights version, segments and the normalized query. */
   key(t: TenantRequestContext, what: unknown): string {
     const h = createHash('sha256').update(JSON.stringify({
-      u: t.principal.userId, v: t.authz.authzVersion, e: t.authz.tenantAuthzEpoch, s: [...t.segments].sort(), p: [...(t.authz.enabledPolicies ?? [])].sort(), w: what,
+      u: t.principal.userId, v: t.authz.authzVersion, e: t.authz.tenantAuthzEpoch, s: [...t.segments].sort(), c: t.tenant.currency, z: t.tenant.timezone, p: [...(t.authz.enabledPolicies ?? [])].sort(), w: what,
     })).digest('hex');
     return `tenant:${t.tenant.id}:report:${h}`;
   }

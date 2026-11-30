@@ -89,11 +89,13 @@ const zoneLit = (v: string): SQL => literal(v, (x) => ZONE.test(x));
 /** Checks a query against the data set (unknown or hidden names answer UNKNOWN_FIELD) and compiles its filter. */
 export async function plan(tx: Db, cx: Cx, q: Query, range: Range | null): Promise<Plan> {
   const d = DATASETS[q.dataset];
-  const { dimensions, measures } = visibleParts(cx.t, d);
+  const { dates, dimensions, measures } = visibleParts(cx.t, d);
   const dateField = q.dateField ?? d.defaultDate;
-  if (!(dateField in d.dates)) throw new ProblemError('UNKNOWN_FIELD', `"${dateField}" is not a date of ${d.key}`);
+  // A hidden date is unknown, as a period date too (its values would show through the period bounds).
+  if (!dates.includes(dateField)) throw new ProblemError('UNKNOWN_FIELD', `"${dateField}" is not a date of ${d.key}`);
   const dims: PlanDim[] = q.groupBy.map((g) => {
-    const date = Object.prototype.hasOwnProperty.call(d.dates, g.field) ? d.dates[g.field] : undefined;
+    const date = dates.includes(g.field) ? d.dates[g.field] : undefined;
+    if (!date && g.field in d.dates) throw new ProblemError('UNKNOWN_FIELD', `unknown dimension "${g.field}"`);
     if (date) {
       const interval = g.interval ?? 'day';
       if (!INTERVALS.has(interval)) throw new ProblemError('VALIDATION_FAILED', 'interval must be day, week or month');
@@ -155,13 +157,14 @@ function partColumns(measures: readonly Measure[], cx: Calc): { name: string; ex
 
 const UNCONVERTED = '__unconverted';
 
-/** A measure's value from its part columns (alias g). */
-function valueExpr(m: Measure, col: (part: string) => SQL): SQL {
+/** A measure's value from its part columns (alias g): money as exact text for the output, a number to sort by. */
+function valueExpr(m: Measure, col: (part: string) => SQL, forSort = false): SQL {
   const v = m.value;
   const scale = v.scale ?? 1;
   const raw = 'part' in v
     ? sql`(${col(v.part)})::numeric * ${scale}`
     : sql`(${col(v.num)})::numeric * ${scale} / NULLIF((${col(v.den)})::numeric, 0)`;
+  if (forSort) return raw;
   return m.type === 'money' ? sql`round(${raw}, 2)::text` : m.type === 'number' && 'part' in v && scale === 1 ? sql`(${raw})::float8` : sql`round(${raw}, 2)::float8`;
 }
 
@@ -182,7 +185,7 @@ function outer(p: Plan, inner: SQL, cols: { name: string }[]): SQL {
     const idx = p.sort ? p.measures.findIndex((m) => m.key === p.sort?.by) : 0;
     const m = p.measures[Math.max(idx, 0)] as Measure;
     const dir = sql.raw(p.sort?.dir === 'asc' ? 'ASC' : 'DESC');
-    order = sql`(${valueExpr(m, colOf(m))}) ${dir} NULLS LAST${p.dims.length ? sql`, g.k0` : sql``}`;
+    order = sql`(${valueExpr(m, colOf(m), true)}) ${dir} NULLS LAST${p.dims.length ? sql`, g.k0` : sql``}`;
   }
   return sql`SELECT ${sql.join(select, sql`, `)} FROM (${inner}) g ORDER BY g.total DESC, ${order} LIMIT ${p.limit + 2}`;
 }
@@ -214,10 +217,11 @@ export async function runLive(tx: Db, cx: Cx, p: Plan, scope: Scope): Promise<Se
 }
 
 // ---------------------------------------------------------------- summary (ADR-0028 §2)
-/** Version of the summary rows of a data set: changes when its summarized parts change (rebuild). */
-export function summaryDefinition(d: Dataset): string {
+/** Version of the summary rows of a data set: changes when its summarized parts change, and when the tenant's
+ *  currency (amounts are converted into it) or time zone (day boundaries) does. Any change rebuilds it. */
+export function summaryDefinition(d: Dataset, calc: Pick<Calc, 'currency' | 'tz'>): string {
   const parts = d.measures.filter((m) => m.summary).map((m) => `${m.key}:${Object.keys(m.parts({ currency: 'XXX', tz: 'UTC', staleDays: 0 })).join(',')}`);
-  return createHash('sha256').update(`v1|${d.summaryDate ?? ''}|${parts.join(';')}`).digest('hex').slice(0, 16);
+  return createHash('sha256').update(`v2|${calc.currency}|${calc.tz}|${d.summaryDate ?? ''}|${parts.join(';')}`).digest('hex').slice(0, 16);
 }
 
 /** Can the summary answer this? Everyone in scope, no filter, groupings it keeps, additive measures only. */
