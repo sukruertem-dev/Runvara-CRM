@@ -148,6 +148,18 @@ export async function requestUpload<T>(path: string, file: Blob, contentType: st
   return (await res.json()) as T;
 }
 
+/** A JSON request answered with a file (report exports); refreshes once on 401. */
+export async function requestBlobPost(path: string, body: unknown): Promise<Blob> {
+  const build = (): RequestInit => ({
+    method: 'POST', body: JSON.stringify(body),
+    headers: { 'content-type': 'application/json', ...(accessToken ? { authorization: `Bearer ${accessToken}` } : {}), ...(segment ? { 'x-segment': segment } : {}) },
+  });
+  let res = await send(path, build());
+  if (res.status === 401 && (await refreshSession())) res = await send(path, build());
+  if (!res.ok) throw await toApiError(res);
+  return res.blob();
+}
+
 export async function requestBlob(path: string): Promise<Blob> {
   const build = (): RequestInit => ({ method: 'GET', headers: accessToken ? { authorization: `Bearer ${accessToken}` } : {} });
   let res = await send(path, build());
