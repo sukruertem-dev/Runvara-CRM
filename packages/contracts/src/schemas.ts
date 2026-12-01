@@ -360,6 +360,21 @@ export const MailJob = z.discriminatedUnion('template', [
     attachment: z.object({ fileName: z.string().max(120), mime: z.literal('text/csv'), base64: z.string().max(4_000_000) }).optional(),
   }),
   z.object({
+    template: z.literal('ai_summary'),
+    to: z.string(),
+    locale: Locale,
+    vars: z.object({
+      tenantName: z.string(),
+      day: z.string(),
+      /** The engine's figures, already formatted; the narrative's sections when the model wrote one (AIS-08). */
+      metrics: z.array(z.object({ label: z.string(), value: z.string() })).max(20),
+      sections: z.array(z.object({ title: z.string(), lines: z.array(z.string()).max(10) })).max(4),
+      /** No narrative today (AI unavailable, off or rejected): the figures alone are sent. */
+      fallback: z.boolean(),
+      url: z.url(),
+    }),
+  }),
+  z.object({
     template: z.literal('quote'),
     to: z.string(),
     locale: Locale,

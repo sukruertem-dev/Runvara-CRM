@@ -8,11 +8,12 @@ import type { Redis } from 'ioredis';
 import { buildTenantContext } from '../../common/guards';
 import { authorize } from '../../common/authorize';
 import { ProblemError } from '../../common/problem';
-import { dbCtx, type TenantRequestContext } from '../../common/request-context';
+import { type TenantRequestContext } from '../../common/request-context';
 import { DB, ENV, REDIS } from '../../infra/tokens';
 import { fairProcessor, TenantSemaphore } from '../automation/fairness';
 import { AiService, authzHash } from './ai.service';
 import { AiCollector } from './collector';
+import { AiSummaryService } from './summary.service';
 
 // The AI job queue (AIP-07, docs/p12-plan.md §5): a person's request goes before scheduled work, a tenant cannot take
 // every worker (fairness slots), and a job carries ids only — the worker rebuilds the person's context and gathers the
@@ -20,28 +21,21 @@ import { AiCollector } from './collector';
 
 export const AI_QUEUE = 'ai';
 const RESULT_SECONDS = 3600;
-type Data = { tenantId: string; userId: string; feature: 'day'; jobId: string };
+/** `day`: a person's request (P12a); `summary`: the scheduled daily summary of `date` (P12b, AIS-06). */
+type Data = { tenantId: string; userId: string; feature: 'day'; jobId: string } | { tenantId: string; userId: string; feature: 'summary'; jobId: string; date: string };
+/** People whose scheduled summary is looked for in one pass. */
+const DUE_BATCH = 500;
 /** `authz`: the rights fingerprint the result was computed with; a result is shown only under the same rights. */
 type Stored = { userId: string; status: 'queued' | 'running' | 'done' | 'failed'; result: z.output<typeof AiResult> | null; createdAt: string; authz?: string };
 
 @Injectable()
 export class AiAssistant {
-  constructor(@Inject(DB) private readonly db: DbHandle, private readonly ai: AiService, private readonly collector: AiCollector) {}
-
-  /** The output language: the workspace's choice, else the person's interface language. */
-  async language(t: TenantRequestContext): Promise<'tr' | 'en'> {
-    return this.db.withTenant(dbCtx(t), async (tx) => {
-      const s = await this.ai.settings(tx);
-      if (s.language !== 'auto') return s.language;
-      const [u] = (await tx.execute<{ locale: string | null }>(sql`SELECT locale FROM users WHERE id = ${t.principal.userId}`)).rows;
-      return (u?.locale ?? t.tenant.locale).startsWith('en') ? 'en' : 'tr';
-    });
-  }
+  constructor(private readonly ai: AiService, private readonly collector: AiCollector) {}
 
   /** The caller's day: always the packet; a checked narrative when the model is there. */
   async day(t: TenantRequestContext): Promise<z.output<typeof AiResult>> {
     authorize(t, 'ai_assistant.summary.own');
-    const packet = await this.collector.day(t, await this.language(t));
+    const packet = await this.collector.day(t, await this.ai.language(t));
     return this.ai.narrate(t, 'day', packet, { task: 'a short summary of the person\'s working day', sections: ['priorities', 'risks', 'wins', 'next'] }, { day: packet.subject });
   }
 }
@@ -58,6 +52,7 @@ export class AiJobsService implements OnModuleInit, OnModuleDestroy {
     @Inject(REDIS) private readonly redis: Redis,
     @Inject(ENV) private readonly env: ApiEnv,
     private readonly assistant: AiAssistant,
+    private readonly summaries: AiSummaryService,
   ) {
     this.queue = new Queue<Data>(AI_QUEUE, { connection: redis, defaultJobOptions: { attempts: 3, backoff: { type: 'exponential', delay: 2_000 }, removeOnComplete: 1000, removeOnFail: 5000 } });
     this.fair = new TenantSemaphore(redis, 'ai', env.AI_TENANT_CONCURRENCY, env.AI_TIMEOUT_MS + 60_000);
@@ -94,6 +89,18 @@ export class AiJobsService implements OnModuleInit, OnModuleDestroy {
     return { id: jobId, status: 'queued', result: null, createdAt: stored.createdAt };
   }
 
+  /** Every five minutes (catalogue `ai.summary.daily`): queues the scheduled summaries that are due. The job id is the
+   *  person and their local day, so a summary waiting or running is not queued twice; the delivery claims its row. */
+  async scheduleDue(): Promise<number> {
+    const due = await this.db.withAnonymous(async (tx) => (await tx.execute<{ tenant_id: string; user_id: string; day: string }>(sql`
+      SELECT tenant_id, user_id, to_char(day, 'YYYY-MM-DD') AS day FROM app.ai_summaries_due(${DUE_BATCH})`)).rows);
+    for (const d of due) {
+      const jobId = `summary-${d.tenant_id}-${d.user_id}-${d.day}`;
+      await this.queue.add('summary', { tenantId: d.tenant_id, userId: d.user_id, feature: 'summary', jobId, date: d.day }, { jobId, priority: 10 });
+    }
+    return due.length;
+  }
+
   async get(t: TenantRequestContext, id: string): Promise<z.output<typeof AiJobView>> {
     authorize(t, 'ai_assistant.summary.own');
     const raw = /^[0-9a-f-]{36}$/i.test(id) ? await this.redis.get(this.key(t.tenant.id, id)) : null;
@@ -128,6 +135,10 @@ export class AiJobsService implements OnModuleInit, OnModuleDestroy {
     }
     if (!t.authz.enabledModules.has('ai_assistant')) {
       await this.update(data, { status: 'failed' });
+      return;
+    }
+    if (data.feature === 'summary') {
+      await this.summaries.deliverScheduled(t, data.date);
       return;
     }
     const result = await this.assistant.day(t);

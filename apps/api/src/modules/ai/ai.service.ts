@@ -71,6 +71,16 @@ export class AiService {
     return (await settingValue(tx, 'ai_assistant.settings')) as unknown as Settings;
   }
 
+  /** The output language: the workspace's choice, else the person's interface language (AI 11.2.4). */
+  async language(t: TenantRequestContext): Promise<'tr' | 'en'> {
+    return this.db.withTenant(dbCtx(t), async (tx) => {
+      const s = await this.settings(tx);
+      if (s.language !== 'auto') return s.language;
+      const [u] = (await tx.execute<{ locale: string | null }>(sql`SELECT locale FROM users WHERE id = ${t.principal.userId}`)).rows;
+      return (u?.locale ?? t.tenant.locale).startsWith('en') ? 'en' : 'tr';
+    });
+  }
+
   /** The platform switch (operator, platform_flags.ai_enabled). */
   async platformEnabled(tx: Db): Promise<boolean> {
     const [f] = (await tx.execute<{ value: unknown }>(sql`SELECT value FROM platform_flags WHERE key = 'ai_enabled'`)).rows;
@@ -132,15 +142,15 @@ export class AiService {
 
   // ------------------------------------------------------------------ the hat
   /** Gates, then the model, then the check; records what happened. `packet` is the caller's data, already within their
-   *  rights. Returns the result with or without a narrative. */
-  async narrate(t: TenantRequestContext, feature: AiFeature, packet: Packet, spec: Omit<PromptSpec, 'language' | 'glossary'>, params: unknown = {}): Promise<Result> {
+   *  rights. Returns the result with or without a narrative. `fresh`: the person asked for a new one (no cached answer). */
+  async narrate(t: TenantRequestContext, feature: AiFeature, packet: Packet, spec: Omit<PromptSpec, 'language' | 'glossary'>, params: unknown = {}, opts: { fresh?: boolean } = {}): Promise<Result> {
     const hash = authzHash(t);
     const base = (fallback: AiFallbackReason | null, narrative: Result['narrative'], model: Result['model'], cached = false): Result => ({
       feature, generatedAt: new Date().toISOString(), cached, aiGenerated: narrative !== null, model, fallback, narrative,
       packet: {
         subject: packet.subject, truncated: packet.truncated,
         metrics: Object.entries(packet.metrics).map(([key, m]) => ({ key, label: m.label, value: m.value, ...(m.unit ? { unit: m.unit } : {}) })),
-        items: packet.items.map((i) => ({ id: i.id, type: i.type, recordId: i.recordId, title: i.title })),
+        items: packet.items.map((i) => ({ id: i.id, type: i.type, recordId: i.recordId, title: i.title, ...(i.link ? { link: i.link } : {}) })),
       },
     });
     const gate = await this.db.withTenant(dbCtx(t), async (tx) => {
@@ -168,7 +178,7 @@ export class AiService {
     // The cache key: tenant, person, rights, feature, parameters, the packet itself, model and language (AIS-10,
     // AIG-01): new data or other rights never get an old narrative.
     const cacheKey = `tenant:${t.tenant.id}:ai:${createHash('sha256').update(JSON.stringify({ u: t.principal.userId, h: hash, f: feature, p: params, d: packet, m: `${m.key}@${m.version}`, l: language, g: glossary })).digest('hex')}`;
-    const hit = await this.redis.get(cacheKey);
+    const hit = opts.fresh === true ? null : await this.redis.get(cacheKey);
     if (hit) {
       const cached = JSON.parse(hit) as Result;
       return { ...cached, cached: true };

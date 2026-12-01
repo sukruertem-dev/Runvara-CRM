@@ -18,3 +18,9 @@
 - **Önbellek anahtarı:** maddedeki alanlara veri paketinin kendisi de eklendi. Veri değişince eski anlatı dönmez.
 - **Hata ayıklama kaydı** (`ai_debug_captures`): varsayılan kapalı olduğu için P12a'da kurulmadı. İhtiyaç olursa aynı kurallarla eklenir: Admin onayı, maskeleme, 72 saat.
 - **Model seçimi:** ADR-0025. **Gateway:** `packages/ai-gateway`. **Hat:** `apps/api/src/modules/ai`.
+
+## P12b'de uygulama (2026-12-01)
+- **Saklanan çıktı:** istek kaydı yine yalnızca üst veridir. Günlük özet (`ai_summaries`) ve kişi raporu sürümleri (`ai_report_runs`) kişinin istediği çıktıdır ve saklanır; içerik kişinin o anki yetkisiyle toplanmış paketten ve denetlenmiş anlatıdan oluşur (B164).
+- **Yetki özeti:** özet, saklandığı yetki özetiyle okunur; yetki değişince gösterilmez ve yeniden üretilir. Rapor açılırken kaynakları bugünkü yetkiyle yeniden denetlenir.
+- **Önbellek:** yenileme ve yeniden üretme istekleri anlatı önbelleğini atlar (`fresh`).
+- **Zamanlama:** iş kuyruğu P12a'daki `ai` kuyruğudur; zamanlanmış özet öncelik 10 ile kişinin isteklerinden sonra gelir. İş yalnızca kimlik ve gün taşır.

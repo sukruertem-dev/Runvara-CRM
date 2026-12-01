@@ -17,6 +17,7 @@ export type NotificationPrefs = Out<typeof NotificationPreferences>['data'];
 export function notificationText(n: AppNotification): string {
   const title = n.title ?? '';
   if (n.record?.type === 'target') return t('notif.targetRisk');
+  if (n.kind === 'ai_summary') return t('notif.aiSummary');
   if (n.source?.type === 'approval_request') return t('notif.approvalAsk', { title });
   if (n.source?.type === 'approval_decision') return t('notif.approvalDone', { title });
   return n.title ?? n.message ?? '';

@@ -90,18 +90,25 @@ describe('tenant isolation of the AI hat (AIG-01) and no stored prompts (AIG-05)
     }
   });
 
-  it('no table holds a prompt or a model answer; the code writes none', async () => {
+  it('no table holds a prompt or a raw model answer; only the two output tables keep the checked result', async () => {
+    // B164: the daily summary and the person report are what the person asked for and are kept — as the checked
+    // result (the engine's packet and the validated narrative), in one `content` column each. Nothing else.
     const cols = await sql(`
       SELECT table_name, column_name FROM information_schema.columns
       WHERE table_schema = 'public' AND table_name LIKE 'ai\\_%' AND column_name ~ '(^|_)(prompt|response|answer|messages?|content|completion|text|body)(_|$)'
-        AND column_name NOT IN ('prompt_tokens', 'completion_tokens')`);
-    expect(cols).toEqual([]);
-    // The API's AI code: no INSERT or UPDATE writes model text or messages anywhere.
+        AND column_name NOT IN ('prompt_tokens', 'completion_tokens') ORDER BY table_name`);
+    expect(cols.map((c) => `${String(c.table_name)}.${String(c.column_name)}`)).toEqual(['ai_report_runs.content', 'ai_summaries.content']);
+    // The API's AI code: no INSERT or UPDATE writes the model's raw text or the messages; a narrative is stored only
+    // into those two tables, and only as the checked result.
     const dir = join(__dirname, '../src/modules/ai');
     for (const f of readdirSync(dir).filter((x) => x.endsWith('.ts'))) {
       const src = readFileSync(join(dir, f), 'utf8');
       for (const stmt of src.match(/(INSERT INTO|UPDATE)\s+[a-z_]+[^`]*/g) ?? []) {
-        expect(stmt, `${f}: ${stmt.slice(0, 80)}`).not.toMatch(/\b(r\.text|messages|narrative|content)\b/);
+        expect(stmt, `${f}: ${stmt.slice(0, 80)}`).not.toMatch(/\b(r\.text|messages)\b/);
+        if (/\b(narrative|content)\b/.test(stmt)) {
+          expect(stmt, `${f}: ${stmt.slice(0, 80)}`).toMatch(/^(INSERT INTO|UPDATE) (ai_summaries|ai_report_runs)\b/);
+          expect(stmt, `${f}: ${stmt.slice(0, 120)}`).toContain('JSON.stringify(result)');
+        }
       }
     }
   });

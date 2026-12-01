@@ -2,6 +2,7 @@
 
 import { Button, RoleBadge, SegmentBadge } from '@flexa/ui';
 import { Plus } from 'lucide-react';
+import dynamic from 'next/dynamic';
 import { useApp } from '../../lib/app-context';
 import { roleLabel, t } from '../../lib/i18n';
 import { PageContainer } from '../_components/app-shell';
@@ -9,10 +10,15 @@ import { useShell } from '../_components/shell/shell-context';
 import { Dashboard } from './_dashboard/dashboard';
 import { OnboardingCard } from './_dashboard/onboarding-card';
 
+// Loaded only when the assistant is the person's: the home page's first paint does not carry it.
+const SummaryCard = dynamic(() => import('./ai/_parts/summary-card').then((m) => m.SummaryCard), { ssr: false });
+
 export default function HomePage() {
   const { me, tenant, nav, can } = useApp();
   const { setNewTaskOpen } = useShell();
   const hasTasks = nav?.menu.some((m) => m.id === 'tasks') ?? false;
+  // AIS-07: today's summary on the home page while the assistant is the person's.
+  const hasAssistant = nav?.menu.some((m) => m.id === 'assistant') ?? false;
 
   return (
     <PageContainer wide>
@@ -39,6 +45,7 @@ export default function HomePage() {
       </div>
 
       <OnboardingCard />
+      {hasAssistant ? <div className="mb-6"><SummaryCard compact /></div> : null}
       <Dashboard />
     </PageContainer>
   );

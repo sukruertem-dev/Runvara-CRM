@@ -1,5 +1,30 @@
 # İlerleme
 
+## P12b — G12: günlük özet, kişi raporu, şeffaflık · 2026-12-01 · ✅ (CI PR'da çalışacak)
+
+> `docs/p12-plan.md` §9–12. P12'nin ikinci adımı; sırada P12c (akıllı sorgu, not özeti, kayıtlı ve zamanlanmış AI raporu, dışa aktarma).
+
+### Yapılanlar
+- **Günlük özet** (AIS-01…10):
+  - Rol şablonu: kişisel, satış, çağrı temsilcisi, yönetici (ekip), admin (çalışma alanı) (B165).
+  - Sabit bölümler; rakamlar rapor motorundan (canlı), yönetici ve admin için yönetici panelinin canlı hesabı.
+  - Kişi ve yerel gün başına tek özet; aynı yetkiyle tekrar istenirse saklanan döner, yetki değişince yeniden üretilir; yenileme modeli yeniden çağırır.
+  - Zamanlanmış özet: kişinin saat diliminde, varsayılan 08:30, bir kez teslim (B166).
+  - Teslim: ana sayfa kartı, yeni bildirim türü `ai_summary` (kanallar kişinin tercihinden), istenirse e-posta (`ai_summary` şablonu, iki dil).
+- **Kişi raporu** (AIR-01…06, 09…11):
+  - Kendi raporu herkes için; başkasınınki Admin için herkes, Yönetici için yönettiği ekipler (B168).
+  - Veri isteyenin yetkisiyle toplanır, konu kişiye daraltılır; başkasının raporuna özel not girmez; not alıntısı kısa ve maskeli.
+  - Politika: açık/kapalı, en uzun dönem, izinli kapsamlar (B167).
+  - Sürümleme ve yeniden üretme; açılışta kaynaklar bugünkü yetkiyle yeniden denetlenir (B169).
+  - Şeffaflık günlüğü ve "Benim hakkımda" ekranı; başkası hakkındaki rapor audit'e de yazılır.
+- **Göç:** `0036_ai_summary_reports.sql` (özet, rapor sürümü, şeffaflık; `ai_summary` bildirim türü; zamanlama fonksiyonu).
+- **Ayarlar:** `ai_assistant.summary` (tenant ve kişi katmanı), `ai_assistant.settings` içinde kişi raporu politikası.
+- **Ekranlar:** ana sayfada "Günün özeti" kartı; `/ai` (özet ve sabah ayarı, rapor oluşturucu, rapor görünümü ve sürümler, Benim hakkımda); bildirim merkezinde ve ayarlarda yeni tür.
+
+### Testler
+- API entegrasyon, `ai-summary.int.test.ts` (4 test): şablonlar ve rakamların motorla eşleşmesi, günde bir ve yetki değişimi, fallback, yönetici ve admin kapsamı, zamanlanmış özet (bir kez, kişinin kanalları, yalnızca sahibine açık), rapor yetkileri ve politika, özel not, bahsetme bildirimi yok, şeffaflık, sürüm, kaldırılan kaynak.
+- E2E, `ai-summary.spec.ts`: ana sayfa kartı (model yokken fallback), sabah ayarı, yöneticinin kişi raporu ve yeni sürüm, çalışanın "Benim hakkımda" ekranı; erişilebilirlik taraması.
+
 ## P12a — G11: AI altyapısı ve güvenlik çekirdeği · 2026-11-30 · ✅ (CI PR'da çalışacak)
 
 > `docs/p12-plan.md`; ADR-0022 (kabul edildi), ADR-0025 (model seçimi). P12'nin ilk adımı; sırada P12b (günlük özet, kişi raporu, şeffaflık).

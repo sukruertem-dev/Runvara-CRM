@@ -13,6 +13,10 @@ const SAMPLES: Record<MailJob['template'], Record<string, unknown>> = {
   customer_message: { tenantName: 'Örnek A.Ş.', subject: 'Kampanya', body: 'Merhaba' },
   quota_warning: { tenantName: 'Örnek A.Ş.', dimension: 'users', level: 'soft', used: '9', limit: '10', url: 'https://x.test/q' },
   support_request: { tenantName: 'Örnek A.Ş.', operatorName: 'Destek', reason: 'Hata', minutes: 60, url: 'https://x.test/s' },
+  ai_summary: {
+    tenantName: 'Örnek A.Ş.', day: '01.12.2026', metrics: [{ label: 'Açık görevler', value: '3' }],
+    sections: [{ title: 'Öncelikler', lines: ['Teklifi gönderin'] }], fallback: false, url: 'https://x.test/ai',
+  },
   quote: { tenantName: 'Örnek A.Ş.', number: 'TK-1', message: 'Ekte', total: '1.000 TL', validUntil: '31.12.2026' },
   scheduled_report: {
     tenantName: 'Örnek A.Ş.', reportName: 'Haftalık ekip', period: '23.11.2026 – 29.11.2026',

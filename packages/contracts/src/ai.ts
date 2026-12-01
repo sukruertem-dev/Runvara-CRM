@@ -14,7 +14,8 @@ export const AI_FALLBACK_REASONS = ['module_off', 'platform_off', 'disabled', 'f
 export const AiFallbackReason = z.enum(AI_FALLBACK_REASONS);
 
 export const AiPacketMetric = z.object({ key: z.string(), label: z.string(), value: z.union([z.number(), z.string(), z.null()]), unit: z.enum(['count', 'money', 'percent', 'seconds', 'hours']).optional() });
-export const AiPacketItem = z.object({ id: z.string(), type: z.string(), recordId: Uuid, title: z.string() });
+/** `link`: where the item opens when it is not the record itself (a note opens on its record). */
+export const AiPacketItem = z.object({ id: z.string(), type: z.string(), recordId: Uuid, title: z.string(), link: z.object({ type: z.string(), id: Uuid }).optional() });
 export const AiNarrativeItem = z.object({ text: z.string(), sources: z.array(z.string()) });
 
 export const AiResult = z
@@ -99,3 +100,53 @@ export const AiModelView = z
   })
   .openapi('AiModelView');
 export const AiModelListResponse = z.object({ data: z.array(AiModelView), platformEnabled: z.boolean() }).openapi('AiModelListResponse');
+
+// ------------------------------------------------------------------ P12b: daily summary (AIS-01…10)
+const IsoDate = z.iso.date();
+const Person = z.object({ id: Uuid, displayName: z.string() });
+export const AI_SUMMARY_TEMPLATES = ['personal', 'sales', 'agent', 'manager', 'admin'] as const;
+export const AI_SUMMARY_SECTIONS = ['priorities', 'risks', 'wins', 'next'] as const;
+export const AiSummaryRequest = z.object({ refresh: z.boolean().default(false) }).strict().openapi('AiSummaryRequest');
+export const AiSummaryView = z
+  .object({ id: Uuid, day: IsoDate, template: z.enum(AI_SUMMARY_TEMPLATES), result: AiResult, createdAt: DateTime, updatedAt: DateTime })
+  .openapi('AiSummaryView');
+
+// ------------------------------------------------------------------ P12b: person report (AIR-01…06, 09–11)
+export const AI_REPORT_SCOPES = ['tasks', 'notes', 'sales', 'calls'] as const;
+export const AiReportScope = z.enum(AI_REPORT_SCOPES);
+export const AI_REPORT_DETAILS = ['brief', 'standard', 'detailed'] as const;
+export const AI_REPORT_SECTIONS = ['summary', 'completed', 'pending', 'notes', 'sales', 'calls', 'risks', 'suggestions'] as const;
+export const AiReportRequest = z
+  .object({
+    subjectUserId: Uuid,
+    from: IsoDate,
+    until: IsoDate,
+    scope: z.array(AiReportScope).min(1).max(4).refine((s) => new Set(s).size === s.length, 'scopes must be distinct'),
+    detail: z.enum(AI_REPORT_DETAILS).default('standard'),
+  })
+  .strict()
+  .refine((r) => r.from <= r.until, { message: 'from must not be after until', path: ['until'] })
+  .openapi('AiReportRequest');
+export const AiReportVersion = z.object({ id: Uuid, version: z.number().int(), createdAt: DateTime });
+export const AiReportRunView = z
+  .object({
+    id: Uuid, reportId: Uuid, version: z.number().int(), subject: Person, period: z.object({ from: IsoDate, until: IsoDate }),
+    scope: z.array(AiReportScope), detail: z.enum(AI_REPORT_DETAILS), createdAt: DateTime,
+    /** As generated, less what the caller can no longer open: those sources and the narrative items resting only on them. */
+    result: AiResult,
+    /** Sources removed on this view because the caller can no longer read them. */
+    hidden: z.number().int(),
+    versions: z.array(AiReportVersion),
+  })
+  .openapi('AiReportRunView');
+export const AiReportListResponse = z
+  .object({ data: z.array(z.object({ id: Uuid, reportId: Uuid, version: z.number().int(), subject: Person, period: z.object({ from: IsoDate, until: IsoDate }), scope: z.array(AiReportScope), createdAt: DateTime })) })
+  .openapi('AiReportListResponse');
+/** The people the caller may produce a report about, and the policy limits (AIR-03, AIR-10). */
+export const AiReportSubjects = z
+  .object({ data: z.array(Person), maxDays: z.number().int(), scopes: z.array(AiReportScope), others: z.boolean() })
+  .openapi('AiReportSubjects');
+/** AIR-09: reports produced about the caller by someone else: who, when, which period and scope; never the content. */
+export const AiAboutMeResponse = z
+  .object({ data: z.array(z.object({ id: Uuid, requestedBy: Person, period: z.object({ from: IsoDate, until: IsoDate }), scope: z.array(AiReportScope), createdAt: DateTime })) })
+  .openapi('AiAboutMeResponse');
