@@ -18,13 +18,18 @@ try {
   console.error(`FAIL the audit did not answer: ${(r.stderr || r.stdout).slice(0, 400)}`);
   process.exit(1);
 }
+// A registry failure comes back as JSON too ({ error: … }) or without the report's parts: that is no audit, not a pass.
+if (!report || typeof report !== 'object' || report.error || typeof report.advisories !== 'object' || typeof report.metadata?.vulnerabilities !== 'object') {
+  console.error(`FAIL the audit returned no report: ${JSON.stringify(report?.error ?? report).slice(0, 400)}`);
+  process.exit(1);
+}
 const today = new Date().toISOString().slice(0, 10);
-const open = Object.values(report.advisories ?? {}).filter((a) => a.severity === 'high' || a.severity === 'critical').filter((a) => {
+const open = Object.values(report.advisories).filter((a) => a.severity === 'high' || a.severity === 'critical').filter((a) => {
   const id = a.github_advisory_id ?? String(a.id);
   const ex = exceptions.find((e) => e.id === id);
   return !ex || ex.reviewBy < today;
 });
 for (const a of open) console.error(`FAIL ${a.severity} ${a.module_name} ${a.vulnerable_versions} (${a.github_advisory_id ?? a.id}): ${a.title}`);
 if (open.length) process.exit(1);
-const counts = report.metadata?.vulnerabilities ?? {};
+const counts = report.metadata.vulnerabilities;
 console.log(`PASS audit: no open high or critical advisory (moderate ${String(counts.moderate ?? 0)}, low ${String(counts.low ?? 0)})`);
