@@ -91,6 +91,9 @@ import { AiController, OperatorAiController } from './modules/ai/ai.controller';
 import { AiAssistant, AiJobsService } from './modules/ai/ai-jobs.service';
 import { AiService } from './modules/ai/ai.service';
 import { AiCollector } from './modules/ai/collector';
+import { AiNotesService } from './modules/ai/notes-summary.service';
+import { AiQueryService } from './modules/ai/query.service';
+import { AiReportDefinitionsService } from './modules/ai/report-definitions.service';
 import { AiReportService } from './modules/ai/report.service';
 import { AiSummaryService } from './modules/ai/summary.service';
 import { ReportExportService } from './modules/reports/report-export';
@@ -197,6 +200,9 @@ export class AppModule {
         AiJobsService,
         AiSummaryService,
         AiReportService,
+        AiQueryService,
+        AiNotesService,
+        AiReportDefinitionsService,
         ReportExportService,
         ReportSummaryService,
         PricingService,

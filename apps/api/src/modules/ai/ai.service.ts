@@ -153,7 +153,56 @@ export class AiService {
         items: packet.items.map((i) => ({ id: i.id, type: i.type, recordId: i.recordId, title: i.title, ...(i.link ? { link: i.link } : {}) })),
       },
     });
-    const gate = await this.db.withTenant(dbCtx(t), async (tx) => {
+    const gate = await this.gate(t, feature);
+    if (gate.reason !== null) {
+      await this.record(t, feature, null, gate.reason === 'quota' ? 'blocked' : 'fallback', gate.reason, hash, packet.items.length);
+      return base(gate.reason, null, null);
+    }
+    const { model: m, glossary, language } = gate;
+    // The cache key: tenant, person, rights, feature, parameters, the packet itself, model and language (AIS-10,
+    // AIG-01): new data or other rights never get an old narrative.
+    const cacheKey = `tenant:${t.tenant.id}:ai:${createHash('sha256').update(JSON.stringify({ u: t.principal.userId, h: hash, f: feature, p: params, d: packet, m: `${m.key}@${m.version}`, l: language, g: glossary })).digest('hex')}`;
+    const hit = opts.fresh === true ? null : await this.redis.get(cacheKey);
+    if (hit) {
+      const cached = JSON.parse(hit) as Result;
+      return { ...cached, cached: true };
+    }
+    if (!(await this.allowRate(t))) {
+      await this.record(t, feature, m, 'blocked', 'rate_limited', hash, packet.items.length);
+      return base('rate_limited', null, null);
+    }
+    const provider = this.provider(m);
+    if (!provider) {
+      await this.record(t, feature, m, 'fallback', 'unavailable', hash, packet.items.length);
+      return base('unavailable', null, null);
+    }
+    const fullSpec: PromptSpec = { ...spec, language, glossary };
+    try {
+      const r = await this.gateway.complete(provider, {
+        model: m.server_model, messages: buildMessages(fullSpec, packet), maxTokens: NARRATIVE_TOKENS, temperature: 0.2, json: true, noReasoning: true, timeoutMs: this.env.AI_TIMEOUT_MS,
+      });
+      await this.usage.count(t.tenant.id, 'ai_tokens', r.usage.promptTokens + r.usage.completionTokens);
+      const checked = validateNarrative(r.text, packet, spec.sections);
+      if (!checked.ok) {
+        await this.record(t, feature, m, 'rejected', checked.reason, hash, packet.items.length, r);
+        return base('rejected', null, { key: m.key, version: m.version });
+      }
+      const narrative = renderNarrative(checked.narrative, packet, (x) => formatMetric(x, language, t.tenant.currency));
+      await this.record(t, feature, m, 'ok', null, hash, packet.items.length, r);
+      const result = base(null, narrative, { key: m.key, version: m.version });
+      await this.redis.set(cacheKey, JSON.stringify(result), 'EX', CACHE_SECONDS);
+      return result;
+    } catch (e) {
+      const reason: AiFallbackReason = e instanceof AiError && e.code === 'AI_TIMEOUT' ? 'timeout' : 'unavailable';
+      if (!(e instanceof AiError)) this.log.warn(`AI call failed: ${(e as Error).message}`);
+      await this.record(t, feature, m, e instanceof AiError ? 'fallback' : 'error', reason, hash, packet.items.length);
+      return base(reason, null, null);
+    }
+  }
+
+  /** The switches, the feature, the model, consent and quota, in this order; the glossary and language when open. */
+  private async gate(t: TenantRequestContext, feature: AiFeature): Promise<{ reason: AiFallbackReason } | { reason: null; settings: Settings; model: ModelRow; glossary: { term: string; meaning: string }[]; language: 'tr' | 'en' }> {
+    return this.db.withTenant(dbCtx(t), async (tx) => {
       if (!(await this.platformEnabled(tx))) return { reason: 'platform_off' as const };
       const s = await this.settings(tx);
       if (!s.enabled) return { reason: 'disabled' as const };
@@ -170,49 +219,38 @@ export class AiService {
       const language: 'tr' | 'en' = s.language !== 'auto' ? s.language : (u?.locale ?? t.tenant.locale).startsWith('en') ? 'en' : 'tr';
       return { reason: null, settings: s, model: m, glossary, language };
     });
+  }
+
+  /** One model call that is not a narrative (the smart-query planner, P12c): the same gates, rate limit, quota count
+   *  and request record as `narrate`; the caller checks what comes back. Never cached: the plan is cheap to redo. */
+  async plan(t: TenantRequestContext, feature: AiFeature, build: (language: 'tr' | 'en') => { role: 'system' | 'user'; content: string }[]): Promise<{ ok: true; text: string; model: ModelRow; language: 'tr' | 'en' } | { ok: false; reason: AiFallbackReason }> {
+    const hash = authzHash(t);
+    const gate = await this.gate(t, feature);
     if (gate.reason !== null) {
-      await this.record(t, feature, null, gate.reason === 'quota' ? 'blocked' : 'fallback', gate.reason, hash, packet);
-      return base(gate.reason, null, null);
+      await this.record(t, feature, null, gate.reason === 'quota' ? 'blocked' : 'fallback', gate.reason, hash, 0);
+      return { ok: false, reason: gate.reason };
     }
-    const { model: m, glossary, language } = gate;
-    // The cache key: tenant, person, rights, feature, parameters, the packet itself, model and language (AIS-10,
-    // AIG-01): new data or other rights never get an old narrative.
-    const cacheKey = `tenant:${t.tenant.id}:ai:${createHash('sha256').update(JSON.stringify({ u: t.principal.userId, h: hash, f: feature, p: params, d: packet, m: `${m.key}@${m.version}`, l: language, g: glossary })).digest('hex')}`;
-    const hit = opts.fresh === true ? null : await this.redis.get(cacheKey);
-    if (hit) {
-      const cached = JSON.parse(hit) as Result;
-      return { ...cached, cached: true };
-    }
+    const m = gate.model;
     if (!(await this.allowRate(t))) {
-      await this.record(t, feature, m, 'blocked', 'rate_limited', hash, packet);
-      return base('rate_limited', null, null);
+      await this.record(t, feature, m, 'blocked', 'rate_limited', hash, 0);
+      return { ok: false, reason: 'rate_limited' };
     }
     const provider = this.provider(m);
     if (!provider) {
-      await this.record(t, feature, m, 'fallback', 'unavailable', hash, packet);
-      return base('unavailable', null, null);
+      await this.record(t, feature, m, 'fallback', 'unavailable', hash, 0);
+      return { ok: false, reason: 'unavailable' };
     }
-    const fullSpec: PromptSpec = { ...spec, language, glossary };
     try {
       const r = await this.gateway.complete(provider, {
-        model: m.server_model, messages: buildMessages(fullSpec, packet), maxTokens: NARRATIVE_TOKENS, temperature: 0.2, json: true, noReasoning: true, timeoutMs: this.env.AI_TIMEOUT_MS,
+        model: m.server_model, messages: build(gate.language), maxTokens: 400, temperature: 0, json: true, noReasoning: true, timeoutMs: this.env.AI_TIMEOUT_MS,
       });
       await this.usage.count(t.tenant.id, 'ai_tokens', r.usage.promptTokens + r.usage.completionTokens);
-      const checked = validateNarrative(r.text, packet, spec.sections);
-      if (!checked.ok) {
-        await this.record(t, feature, m, 'rejected', checked.reason, hash, packet, r);
-        return base('rejected', null, { key: m.key, version: m.version });
-      }
-      const narrative = renderNarrative(checked.narrative, packet, (x) => formatMetric(x, language, t.tenant.currency));
-      await this.record(t, feature, m, 'ok', null, hash, packet, r);
-      const result = base(null, narrative, { key: m.key, version: m.version });
-      await this.redis.set(cacheKey, JSON.stringify(result), 'EX', CACHE_SECONDS);
-      return result;
+      await this.record(t, feature, m, 'ok', 'plan', hash, 0, r);
+      return { ok: true, text: r.text, model: m, language: gate.language };
     } catch (e) {
       const reason: AiFallbackReason = e instanceof AiError && e.code === 'AI_TIMEOUT' ? 'timeout' : 'unavailable';
-      if (!(e instanceof AiError)) this.log.warn(`AI call failed: ${(e as Error).message}`);
-      await this.record(t, feature, m, e instanceof AiError ? 'fallback' : 'error', reason, hash, packet);
-      return base(reason, null, null);
+      await this.record(t, feature, m, e instanceof AiError ? 'fallback' : 'error', reason, hash, 0);
+      return { ok: false, reason };
     }
   }
 
@@ -225,12 +263,12 @@ export class AiService {
   }
 
   /** Metadata of one request; never its text (AIG-05). */
-  private async record(t: TenantRequestContext, feature: AiFeature, m: ModelRow | null, status: 'ok' | 'fallback' | 'rejected' | 'error' | 'blocked', reason: string | null, hash: string, packet: Packet,
+  private async record(t: TenantRequestContext, feature: AiFeature, m: ModelRow | null, status: 'ok' | 'fallback' | 'rejected' | 'error' | 'blocked', reason: string | null, hash: string, sources: number,
     r?: { usage: { promptTokens: number; completionTokens: number }; latencyMs: number }): Promise<void> {
     await this.db.withTenant(dbCtx(t), (tx) => tx.execute(sql`
       INSERT INTO ai_requests (tenant_id, user_id, feature, model_key, model_version, status, reason, prompt_tokens, completion_tokens, latency_ms, authz_hash, source_count)
       VALUES (${t.tenant.id}, ${t.principal.userId}, ${feature}, ${m?.key ?? null}, ${m?.version ?? null}, ${status}, ${reason}, ${r?.usage.promptTokens ?? 0}, ${r?.usage.completionTokens ?? 0},
-        ${r?.latencyMs ?? null}, ${hash}, ${packet.items.length})`));
+        ${r?.latencyMs ?? null}, ${hash}, ${sources})`));
   }
 
   // ------------------------------------------------------------------ glossary and usage

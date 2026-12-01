@@ -122,13 +122,13 @@ export class AiReportService {
   }
 
   // ------------------------------------------------------------------ producing
-  async create(t: TenantRequestContext, body: Request, ip: string): Promise<RunView> {
+  async create(t: TenantRequestContext, body: Request, ip: string | null): Promise<RunView> {
     const params = await this.checked(t, body);
     return this.generate(t, params, randomUUID(), 1, ip, false);
   }
 
   /** AIR-11: the same parameters again, a new version; the rights and the policy are those of now. */
-  async regenerate(t: TenantRequestContext, id: string, ip: string): Promise<RunView> {
+  async regenerate(t: TenantRequestContext, id: string, ip: string | null): Promise<RunView> {
     authorize(t, 'ai_assistant.report.own');
     const run = await this.row(t, id);
     const params = await this.checked(t, { subjectUserId: run.subject_user_id, from: run.period_from, until: run.period_until, scope: run.scope, detail: run.detail });
@@ -137,7 +137,7 @@ export class AiReportService {
     return this.generate(t, params, run.report_id, (v?.v ?? 0) + 1, ip, true);
   }
 
-  private async generate(t: TenantRequestContext, p: Params, reportId: string, version: number, ip: string, fresh: boolean): Promise<RunView> {
+  private async generate(t: TenantRequestContext, p: Params, reportId: string, version: number, ip: string | null, fresh: boolean): Promise<RunView> {
     const language = await this.ai.language(t);
     const packet = await this.collect(t, language, p);
     const self = p.subject.id === t.principal.userId;

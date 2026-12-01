@@ -97,6 +97,15 @@ export function render(job: MailJob): RenderedMail {
         ? make(`${job.vars.tenantName}: günün özeti (${job.vars.day})`, [...figures, ...note, ...lines], { label: 'Özeti aç', url: job.vars.url }, 'Bu özet sizin yetkinizle üretildi; yalnızca görme yetkiniz olan veriler yer alır. Saatini ya da e-postayı Asistan sayfasından değiştirebilirsiniz.')
         : make(`${job.vars.tenantName}: your day (${job.vars.day})`, [...figures, ...note, ...lines], { label: 'Open summary', url: job.vars.url }, 'This summary was produced with your own rights and holds only data you may see. The time and the e-mail can be changed on the Assistant page.');
     }
+    case 'ai_report': {
+      // A saved AI report (AIR-07): only the link; the report opens with the reader's rights of that moment.
+      const skipped = job.vars.skipped === null ? null : job.vars.skipped === 'policy_off'
+        ? (tr ? 'Bu dönem rapor üretilmedi: kişi bazlı raporlar çalışma alanında kapalı.' : 'No report this time: person reports are turned off in this workspace.')
+        : (tr ? 'Bu dönem rapor üretilmedi: bu kişi hakkında artık rapor üretemiyorsunuz.' : 'No report this time: you may no longer report on this person.');
+      return tr
+        ? make(`${job.vars.tenantName}: “${job.vars.reportName}” AI raporu`, [`Dönem: ${job.vars.period}`, skipped ?? 'Rapor sizin yetkinizle üretildi ve hazır. İçerik yapay zekâ tarafından yazıldı; rakamlar rapor motorundan.'], skipped ? null : { label: 'Raporu aç', url: job.vars.url }, 'Kayıtlı raporu Asistan sayfasından değiştirebilir ya da silebilirsiniz.')
+        : make(`${job.vars.tenantName}: “${job.vars.reportName}” AI report`, [`Period: ${job.vars.period}`, skipped ?? 'The report was produced with your own rights and is ready. Its text was written by AI; the figures come from the report engine.'], skipped ? null : { label: 'Open report', url: job.vars.url }, 'The saved report can be changed or deleted on the Assistant page.');
+    }
     case 'quote': {
       // The sender's own words; the document is attached. No link: the customer has no account.
       const extra = job.vars.message ? job.vars.message.split(PARAGRAPH_BREAK) : [];

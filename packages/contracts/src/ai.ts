@@ -150,3 +150,79 @@ export const AiReportSubjects = z
 export const AiAboutMeResponse = z
   .object({ data: z.array(z.object({ id: Uuid, requestedBy: Person, period: z.object({ from: IsoDate, until: IsoDate }), scope: z.array(AiReportScope), createdAt: DateTime })) })
   .openapi('AiAboutMeResponse');
+
+// ------------------------------------------------------------------ P12c: smart query (AIQ-01…05)
+export const AI_QUERY_STATUSES = ['answered', 'not_found', 'unsupported', 'rejected', 'fallback'] as const;
+export const AiQueryRequest = z.object({ question: z.string().trim().min(3).max(500) }).strict().openapi('AiQueryRequest');
+/** The read tool the model chose, as it was run (names already checked against the caller's catalogue). */
+export const AiQueryPlan = z.union([
+  z.object({ tool: z.literal('report'), dataset: z.string(), measures: z.array(z.string()), groupBy: z.array(z.string()), filter: z.string(), period: z.string() }),
+  z.object({ tool: z.literal('records'), type: z.string(), filter: z.string(), sort: z.string(), limit: z.number().int() }),
+]);
+export const AiQueryAnswer = z
+  .object({
+    id: Uuid.nullable(),
+    question: z.string(),
+    status: z.enum(AI_QUERY_STATUSES),
+    plan: AiQueryPlan.nullable(),
+    /** A report answer's rows as the engine computed them (labels and values), for the table under the answer. */
+    table: z.object({ columns: z.array(z.object({ key: z.string(), label: z.string(), type: z.string() })), rows: z.array(z.array(z.union([z.string(), z.number(), z.null()]))) }).nullable(),
+    result: AiResult,
+  })
+  .openapi('AiQueryAnswer');
+export const AiQueryHistoryResponse = z
+  .object({ data: z.array(z.object({ id: Uuid, question: z.string(), status: z.enum(AI_QUERY_STATUSES), rowCount: z.number().int(), createdAt: DateTime })), retentionDays: z.number().int() })
+  .openapi('AiQueryHistoryResponse');
+
+// ------------------------------------------------------------------ P12c: note summary and suggestions (AIN-01, AIN-02)
+export const AI_NOTE_SECTIONS = ['what_happened', 'open_points', 'suggested_actions'] as const;
+export const AiSuggestionTask = z
+  .object({
+    related: z.object({ type: z.enum(['task', 'account', 'contact', 'lead', 'opportunity', 'case']), id: Uuid }).strict(),
+    title: z.string().trim().min(1).max(300),
+    dueAt: z.iso.datetime().nullable().default(null),
+  })
+  .strict()
+  .openapi('AiSuggestionTask');
+
+// ------------------------------------------------------------------ P12c: feedback (AI15)
+export const AiFeedbackCreate = z
+  .object({
+    feature: AiFeature,
+    targetId: Uuid.nullable().default(null),
+    rating: z.enum(['up', 'down']),
+    reason: z.enum(['wrong', 'incomplete', 'irrelevant', 'unclear', 'other']).nullable().default(null),
+    note: z.string().trim().max(500).nullable().default(null),
+  })
+  .strict()
+  .openapi('AiFeedbackCreate');
+export const AiFeedbackSummary = z.object({ data: z.array(z.object({ feature: z.string(), up: z.number().int(), down: z.number().int() })) }).openapi('AiFeedbackSummary');
+
+// ------------------------------------------------------------------ P12c: saved and scheduled AI reports (AIR-07)
+export const AI_DEFINITION_PERIODS = ['last7', 'last30', 'thisMonth', 'lastMonth'] as const;
+export const AiReportDefinitionInput = z
+  .object({
+    name: z.string().trim().min(1).max(120),
+    subjectUserId: Uuid,
+    period: z.enum(AI_DEFINITION_PERIODS),
+    scope: z.array(AiReportScope).min(1).max(4).refine((s) => new Set(s).size === s.length, 'scopes must be distinct'),
+    detail: z.enum(AI_REPORT_DETAILS).default('standard'),
+    frequency: z.enum(['weekly', 'monthly']),
+    hour: z.number().int().min(0).max(23),
+    weekday: z.number().int().min(1).max(7).nullable().default(null),
+    dayOfMonth: z.number().int().min(1).max(28).nullable().default(null),
+    active: z.boolean().default(true),
+  })
+  .strict()
+  .refine((d) => (d.frequency === 'weekly') === (d.weekday !== null) && (d.frequency === 'monthly') === (d.dayOfMonth !== null), { message: 'weekly needs a weekday, monthly a day of month', path: ['frequency'] })
+  .openapi('AiReportDefinitionInput');
+export const AiReportDefinitionView = z
+  .object({
+    id: Uuid, name: z.string(), subject: Person, period: z.enum(AI_DEFINITION_PERIODS), scope: z.array(AiReportScope), detail: z.enum(AI_REPORT_DETAILS),
+    frequency: z.enum(['weekly', 'monthly']), hour: z.number().int(), weekday: z.number().int().nullable(), dayOfMonth: z.number().int().nullable(), timezone: z.string(), active: z.boolean(),
+    nextRunAt: DateTime, lastRunAt: DateTime.nullable(), lastStatus: z.enum(['generated', 'skipped']).nullable(), lastReason: z.string().nullable(), lastRunId: Uuid.nullable(),
+  })
+  .openapi('AiReportDefinitionView');
+export const AiReportDefinitionList = z.object({ data: z.array(AiReportDefinitionView) }).openapi('AiReportDefinitionList');
+export const AiReportExportQuery = z.object({ format: z.enum(['md', 'pdf']) }).strict();
+export const AiFeedbackCreated = z.object({ id: Uuid }).openapi('AiFeedbackCreated');

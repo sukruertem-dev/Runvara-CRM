@@ -378,13 +378,13 @@ export const CONFIG_KEYS: readonly ConfigKeyDef[] = [
     key: 'ai_assistant.settings',
     module: 'ai_assistant',
     schemaVersion: 1,
-    description: 'AI assistant (AIP-04, P12a–b): off until the Admin turns it on; the features allowed, the model (from the platform registry), a monthly token cap below the plan, the output language, consent for a model outside the platform (off by default; data then leaves it), and the person-report policy (AIR-10: on or off, the longest period in days, the scopes allowed).',
+    description: 'AI assistant (AIP-04, P12a–b): off until the Admin turns it on; the features allowed, the model (from the platform registry), a monthly token cap below the plan, the output language, consent for a model outside the platform (off by default; data then leaves it), and the person-report policy (AIR-10: on or off, the longest period in days, the scopes allowed), and how long question history is kept (AIQ-04).',
     overridableAt: ['tenant'],
     portable: false,
     schema: {
       type: 'object',
       additionalProperties: false,
-      required: ['enabled', 'features', 'modelKey', 'monthlyTokenLimit', 'language', 'externalConsent', 'personReportsEnabled', 'personReportMaxDays', 'personReportScopes'],
+      required: ['enabled', 'features', 'modelKey', 'monthlyTokenLimit', 'language', 'externalConsent', 'personReportsEnabled', 'personReportMaxDays', 'personReportScopes', 'queryHistoryDays'],
       properties: {
         enabled: { type: 'boolean' },
         features: { type: 'array', uniqueItems: true, maxItems: 10, items: { enum: ['day', 'summary', 'report', 'query', 'notes'] } },
@@ -395,11 +395,12 @@ export const CONFIG_KEYS: readonly ConfigKeyDef[] = [
         personReportsEnabled: { type: 'boolean' },
         personReportMaxDays: { type: 'integer', minimum: 1, maximum: 366 },
         personReportScopes: { type: 'array', uniqueItems: true, minItems: 1, maxItems: 4, items: { enum: ['tasks', 'notes', 'sales', 'calls'] } },
+        queryHistoryDays: { type: 'integer', minimum: 1, maximum: 365 },
       },
     },
     default: {
       enabled: false, features: ['day', 'summary', 'report', 'query', 'notes'], modelKey: null, monthlyTokenLimit: null, language: 'auto', externalConsent: false,
-      personReportsEnabled: true, personReportMaxDays: 92, personReportScopes: ['tasks', 'notes', 'sales', 'calls'],
+      personReportsEnabled: true, personReportMaxDays: 92, personReportScopes: ['tasks', 'notes', 'sales', 'calls'], queryHistoryDays: 30,
     },
   },
   {

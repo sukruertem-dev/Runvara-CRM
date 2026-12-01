@@ -17,6 +17,7 @@ const SAMPLES: Record<MailJob['template'], Record<string, unknown>> = {
     tenantName: 'Örnek A.Ş.', day: '01.12.2026', metrics: [{ label: 'Açık görevler', value: '3' }],
     sections: [{ title: 'Öncelikler', lines: ['Teklifi gönderin'] }], fallback: false, url: 'https://x.test/ai',
   },
+  ai_report: { tenantName: 'Örnek A.Ş.', reportName: 'Haftalık Can', period: '23.11.2026 – 29.11.2026', skipped: null, url: 'https://x.test/ai' },
   quote: { tenantName: 'Örnek A.Ş.', number: 'TK-1', message: 'Ekte', total: '1.000 TL', validUntil: '31.12.2026' },
   scheduled_report: {
     tenantName: 'Örnek A.Ş.', reportName: 'Haftalık ekip', period: '23.11.2026 – 29.11.2026',

@@ -37,6 +37,14 @@ describe('output validation (AIG-04)', () => {
     expect(validateNarrative('```json\n' + ok('Kurumsal fırsat sürüyor.', ['opportunity:b']) + '\n```', packet, ['priorities']).ok).toBe(true);
   });
 
+  it('digits in a cited metric label are the data’s; a number beside it is still the model’s', () => {
+    const labelled: Packet = { ...packet, metrics: { r1_open: { label: 'Depo 34 — open', value: 5, unit: 'count' } } };
+    const said = (text: string) => validateNarrative(ok(text, ['metric:r1_open']), labelled, ['priorities']);
+    expect(said('Depo 34 — open: {{metric:r1_open}}').ok).toBe(true);
+    const r = said('Depo 34 — open: {{metric:r1_open}}, yani 5 iş.');
+    expect(r.ok ? null : r.reason).toBe('free_number');
+  });
+
   it('rejects free numbers, unknown sources and metrics, other sections, links and non-JSON', () => {
     const reason = (raw: string) => { const r = validateNarrative(raw, packet, ['priorities']); return r.ok ? null : r.reason; };
     expect(reason(ok('Bugün 42 iş kapandı.', ['metric:open_tasks']))).toBe('free_number');
