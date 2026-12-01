@@ -25,9 +25,10 @@ Biçim: Bağlam → Karar → Alternatifler → Sonuçlar. Durum: Önerildi / Ka
 | [0019](0019-workflow-ve-status.md) | Status ve workflow motoru | Önerildi | F2 |
 | [0020](0020-zaman-tekrar-ve-sla-takvimi.md) | Zaman dilimi, tekrar, SLA takvimi | Önerildi | F2, F5 |
 | [0021](0021-teklif-versiyonlama-ve-onay-motoru.md) | Teklif versiyonlama ve onay motoru | Önerildi | G3, G4 |
-| [0022](0022-ai-mimarisi.md) | AI asistan mimarisi (çerçeve) | Önerildi | G11 |
+| [0022](0022-ai-mimarisi.md) | AI asistan mimarisi (çerçeve) | Kabul edildi | G11, P12a |
 | [0023](0023-idempotency-anahtari-ve-api-anahtarlari.md) | Idempotency-Key deposu (Redis) ve API anahtarları | Kabul edildi | Faz 5 |
 | [0024](0024-on-yuz-yigini-ve-tasarim-sistemi.md) | Ön yüz yığını ve tasarım sistemi | Kabul edildi | Faz 6, G9 |
-| 0025 | AI model seçimi | G11'de yazılacak | G11 |
+| [0025](0025-ai-model-secimi.md) | AI model seçimi ve sunum (Qwen3, Apache 2.0) | Kabul edildi (eval ile doğrulanacak) | G11, P12a |
 | [0026](0026-workflow-duzenleme-yerinde-surum-ve-esleme.md) | Workflow düzenleme: yerinde sürüm ve durum eşleme | Kabul edildi | P6c (ADR-0019'u kısmen değiştirir) |
 | [0027](0027-asterisk-ari-gecidi-api-surecinde.md) | Asterisk ARI ağ geçidi API sürecinde, sağlayıcı başına kira ile | Kabul edildi | P10c (ADR-0015 §1'i kısmen değiştirir) |
+| [0028](0028-rapor-okuma-modeli.md) | Rapor okuma modeli: ayrı havuz, özet tablo, yetki kapsamlı motor | Kabul edildi | P11b |

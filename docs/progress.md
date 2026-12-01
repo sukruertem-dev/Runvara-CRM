@@ -1,5 +1,38 @@
 # İlerleme
 
+## P12a — G11: AI altyapısı ve güvenlik çekirdeği · 2026-11-30 · ✅ (CI PR'da çalışacak)
+
+> `docs/p12-plan.md`; ADR-0022 (kabul edildi), ADR-0025 (model seçimi). P12'nin ilk adımı; sırada P12b (günlük özet, kişi raporu, şeffaflık).
+
+### Yapılanlar
+- **Model seçimi** (ADR-0025): Qwen3 ailesi (Apache 2.0) seçildi; karar tarihli kaynaklarla belgelendi. Üretimde 8B (GPU), geliştirme ve düşük hacimde 1.7B (CPU).
+- **LLM Gateway** (`packages/ai-gateway`):
+  - OpenAI-uyumlu adaptör: tamamlama, akış, sağlık;
+  - zaman aşımı, yeniden deneme, devre kesici.
+  - Girdi korumaları: kişisel veri maskeleme, `<data>` bloğu, talimat işaretleme.
+  - Çıktı doğrulayıcı: şema, kaynak, yer tutucu, serbest sayı ve yasaklı içerik denetimi.
+  - Testler için deterministik sahte sunucu.
+- **Hat** (`apps/api/src/modules/ai`):
+  - Kişinin yetkisiyle deterministik veri paketi (rapor motoru canlı, kayıtlar okuma predicate'iyle).
+  - Kapılar: platform ve tenant anahtarı, özellik, hız, model, dış sağlayıcı onayı, kota.
+  - Gateway, doğrulama, sayıların motor değeriyle yerleştirilmesi.
+  - Nedenli fallback; tenant, kişi, yetki ve veri özetiyle anahtarlanmış önbellek.
+  - `ai_requests` yalnızca üst veri tutar.
+- **İş kuyruğu:** öncelikli ve tenant adaletli. İşler yalnızca kimlik taşır; sonuç bir saat, yalnızca isteyen kişiye açıktır.
+- **Yönetim:**
+  - durum, terim sözlüğü, kullanım kaydı ve tenant kill switch;
+  - operatör uçları: model kaydı (lisans zorunlu) ve platform kill switch.
+- **Ayar:** `ai_assistant.settings` (varsayılan kapalı, B161).
+- **Göç:** `0035_ai.sql`.
+- **Dağıtım:** Compose `ai` profili (Ollama 0.34.4 ve `qwen3:1.7b`).
+- **Ölçüm araçları:** boyutlandırma ölçümü (`scripts/ai-sizing.mjs` → `docs/ai/sizing.md`); eval iskeleti (altın senaryolar, sentetik veri, koşucu, karşılaştırma; `scripts/ai-eval.mjs`).
+
+### Testler
+- Birim, `packages/ai-gateway` (7 test): gateway, korumalar, eval.
+- API entegrasyon:
+  - `ai.int.test.ts` (3 test): hat, fallback'ler, kapsam, kill switch, sözlük, model değişimi, kota, işler;
+  - `ai-leak.int.test.ts` (2 test): iki tenant arasında istem, önbellek ve kuyruk sızıntısı yok; şema ve kod taraması.
+
 ## P11d — G8: dialer kampanyaları ve kalite (QA) · 2026-11-30 · ✅ (CI PR'da çalışacak)
 
 > `docs/p11-plan.md` §24–28. P11'in son adımı; P11 tamamlandı. Sırada P12.

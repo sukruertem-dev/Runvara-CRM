@@ -62,7 +62,7 @@ describe('the manager board (MGR-02)', () => {
     await opp(w.rep.c, { name: 'Açık fırsat', amount: '400' });
     await win(w.rep.c, a.id);
     await opp(w.other.c, { name: 'Dışarıda', amount: '9000' });
-    ok(await w.c.post('/v1/targets', { subject: { type: 'user', id: w.rep.userId }, period: 'month', periodStart: `${new Date().toISOString().slice(0, 7)}-01`, metric: 'won_amount', targetValue: '100000' }), 201);
+    ok(await w.c.post('/v1/targets', { subject: { type: 'user', id: w.rep.userId }, period: 'month', periodStart: `${new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul' }).format(new Date()).slice(0, 7)}-01`, metric: 'won_amount', targetValue: '100000' }), 201);
 
     const b = ok(await w.mgr.c.get(`${M}/board?period=month`));
     expect(b.scope).toBe('team');

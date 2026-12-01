@@ -254,6 +254,9 @@ export const GLOBAL_TABLES = [
   'operator_actions',
   // Telephony events no tenant could be found for (P10a): kept for the operator, never processed.
   'telephony_unrouted_events',
+  // The AI model registry and platform switches (P12a): the operator's, read by every tenant, no tenant data.
+  'ai_models',
+  'platform_flags',
   'schema_migrations',
 ] as const;
 

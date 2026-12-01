@@ -70,6 +70,17 @@ export const apiEnvSchema = commonEnvSchema.extend({
   REPORT_TENANT_CONCURRENCY: z.coerce.number().int().min(1).max(32).default(3),
   /** How long a computed report is served from the cache (per person, rights version and query). 0 = no cache. */
   REPORT_CACHE_SECONDS: z.coerce.number().int().min(0).max(3600).default(120),
+  /** AI assistant (P12a, ADR-0022): the internal model server (OpenAI-compatible: Ollama, vLLM). Without it every AI
+   *  feature answers with its deterministic fallback. */
+  AI_BASE_URL: blank(z.url({ protocol: /^https?$/ })),
+  /** Bearer key of an external provider (a model of kind `external`, used only with the tenant's consent). */
+  AI_EXTERNAL_API_KEY: blank(z.string().min(8).max(500)),
+  /** Longest one model call may take (retries included). */
+  AI_TIMEOUT_MS: z.coerce.number().int().min(1000).max(300_000).default(30_000),
+  /** AI jobs of one tenant handled at the same time (fairness). */
+  AI_TENANT_CONCURRENCY: z.coerce.number().int().min(1).max(16).default(2),
+  /** AI requests one person may start in a minute. */
+  AI_USER_RPM: z.coerce.number().int().min(1).max(600).default(20),
   /** Scales every plan's API rate (operations knob; 1 = the plan as sold). */
   TENANT_RATE_LIMIT_MULTIPLIER: z.coerce.number().positive().max(1000).default(1),
   /** Development/test only: webhook deliveries may target http://localhost receivers. */
