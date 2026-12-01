@@ -120,8 +120,9 @@ export class ReportsService {
    *  as any report. Each section keeps its key; the caller leaves out data sets that are not there for them. `live`
    *  skips the result cache and the daily summary, for figures that must agree with records read at the same moment
    *  (the AI packet lists records next to its numbers). */
-  runSections(t: TenantRequestContext, sections: readonly { key: string; query: Query; current: boolean }[], period: Period, opts: { live?: boolean } = {}): Promise<Result> {
-    return this.compute(t, { titleKey: 'manager.board', sections: sections.map((s) => ({ ...s, chart: 'table' as const })) }, period, opts.live === true);
+  runSections(t: TenantRequestContext, sections: readonly { key: string; query: Query; current: boolean }[], period: Period, opts: { live?: boolean; only?: string } = {}): Promise<Result> {
+    // `only`: one person's records, narrowed before grouping and limiting, so their row is never cut off by the row limit.
+    return this.compute(t, { titleKey: 'manager.board', sections: sections.map((s) => ({ ...s, chart: 'table' as const })) }, period, opts.live === true, opts.only);
   }
 
   runDefinition(t: TenantRequestContext, def: Definition): Promise<Result> {
@@ -141,8 +142,9 @@ export class ReportsService {
     await this.db.withTenant(dbCtx(t), async (tx) => { await plan(tx, { ...(await this.calc(tx, t)), t }, def.query, null); });
   }
 
-  private async compute(t: TenantRequestContext, wanted: Wanted, period: Period, live = false): Promise<Result> {
-    const scope = reportScope(t);
+  private async compute(t: TenantRequestContext, wanted: Wanted, period: Period, live = false, only?: string): Promise<Result> {
+    const base = reportScope(t);
+    const scope: Scope = only === undefined ? base : { kind: base.kind, owners: base.owners === null || base.owners.includes(only) ? [only] : [] };
     const range = resolvePeriod(period, t.tenant.timezone);
     // The settings the SQL depends on (stale days, call thresholds) are part of the key: a change shows at once.
     const calc = await this.db.withTenant(dbCtx(t), (tx) => this.calc(tx, t));

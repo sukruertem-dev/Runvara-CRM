@@ -4,6 +4,7 @@ import { cleanText, maskPii, type Packet, type PacketItem, type PacketMetric } f
 import { ReportQuery, type ReportSection, type z } from '@flexa/contracts';
 import { sql, type DbHandle } from '@flexa/db';
 import { dbCtx, type TenantRequestContext } from '../../common/request-context';
+import { hiddenFields } from '../../common/record-access';
 import { DB } from '../../infra/tokens';
 import { TargetsService } from '../approvals/targets.service';
 import { ManagerBoardService } from '../manager/board.service';
@@ -103,7 +104,7 @@ export class AiCollector {
       { key: 'orders', query: reportQuery('orders', ['count'], 'owner'), current: false },
       { key: 'calls', query: reportQuery('calls', ['answered'], 'agent'), current: false },
     ].filter((w) => fitsCaller(t, w.query));
-    const result = wanted.length ? await this.reports.runSections(t, wanted, { from: today, until: today }, { live: true }) : null;
+    const result = wanted.length ? await this.reports.runSections(t, wanted, { from: today, until: today }, { live: true, only: me }) : null;
     const sec = (k: string) => rowOf(result?.sections.find((s) => s.key === k), me);
     const metrics: Record<string, PacketMetric> = {};
     const has = (k: string) => wanted.some((w) => w.key === k);
@@ -159,7 +160,7 @@ export class AiCollector {
         ...(template === 'sales' ? [{ key: 'stale', query: reportQuery('opportunities', ['stale'], 'owner'), current: true }] : []),
         ...(template === 'agent' ? [{ key: 'aht', query: reportQuery('calls', ['ahtSec'], 'agent'), current: false }] : []),
       ].filter((w) => fitsCaller(t, w.query));
-      const r = wanted.length ? await this.reports.runSections(t, wanted, { from: today, until: today }, { live: true }) : null;
+      const r = wanted.length ? await this.reports.runSections(t, wanted, { from: today, until: today }, { live: true, only: me }) : null;
       const sec = (k: string) => rowOf(r?.sections.find((s) => s.key === k), me);
       if (wanted.some((w) => w.key === 'stale')) put('stale_opps', num(sec('stale').stale), 'count');
       if (wanted.some((w) => w.key === 'aht')) {
@@ -169,7 +170,9 @@ export class AiCollector {
     }
     if (template === 'sales') {
       // Open opportunities closing soonest, and the person's running targets (AIS-02).
-      const opps = !t.authz.enabledModules.has('sales_b2b') ? [] : await this.db.withTenant(dbCtx(t), async (tx) => {
+      // Field-level security: no name, no listing (the count above stays); a hidden closing date is left out.
+      const hidden = hiddenFields(t, 'opportunity');
+      const opps = !t.authz.enabledModules.has('sales_b2b') || hidden.has('name') ? [] : await this.db.withTenant(dbCtx(t), async (tx) => {
         const readable = await readableRecord(tx, t, sql`'opportunity'`, sql`o.id`);
         return (await tx.execute<{ id: string; name: string; expected_close: string | null }>(sql`
           SELECT o.id, o.name, to_char(o.expected_close, 'YYYY-MM-DD') AS expected_close FROM opportunities o
@@ -177,7 +180,7 @@ export class AiCollector {
           ORDER BY o.expected_close NULLS LAST, o.id LIMIT 8`)).rows;
       });
       for (const o of opps) {
-        items.push({ id: `opportunity:${o.id}`, type: 'opportunity', recordId: o.id, title: cleanText(o.name, 140).text, fields: { expectedClose: o.expected_close } });
+        items.push({ id: `opportunity:${o.id}`, type: 'opportunity', recordId: o.id, title: cleanText(o.name, 140).text, fields: { expectedClose: hidden.has('expectedClose') ? null : o.expected_close } });
       }
       if (t.authz.enabledModules.has('sales_tracking') && can(t.authz, 'sales_tracking.target.read', 'read').allow) {
         const mine = (await this.targets.list(t, undefined)).data.filter((g) => g.subject.type === 'user' && g.subject.id === me);

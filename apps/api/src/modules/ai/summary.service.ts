@@ -98,9 +98,19 @@ export class AiSummaryService {
 
   /** The scheduled summary of `day` (AIS-06, AIS-07): made (or reused), then delivered once — the notification
    *  through the person's ai_summary channels, and the e-mail when they asked for it. */
-  async deliverScheduled(t: TenantRequestContext, day: string): Promise<'delivered' | 'already' | 'other_day'> {
-    const today = await this.db.withTenant(dbCtx(t), (tx) => this.localDay(tx, t));
-    if (today !== day) return 'other_day';
+  async deliverScheduled(t: TenantRequestContext, day: string): Promise<'delivered' | 'already' | 'other_day' | 'off'> {
+    // The job was queued earlier: the person's choice and the switches are read again now. A summary turned off, a
+    // later time, or AI stopped for the platform or the workspace since then cancels it.
+    const now = await this.db.withTenant(dbCtx(t), async (tx) => {
+      const p = await personalDelivery(tx, t.tenant.id, t.principal.userId);
+      const pref = await this.preference(tx, t);
+      const ai = await this.ai.settings(tx);
+      const on = pref.enabled && ai.enabled && ai.features.includes('summary') && (await this.ai.platformEnabled(tx));
+      const clock = new Intl.DateTimeFormat('en-GB', { timeZone: p.timezone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date());
+      return { today: todayIn(p.timezone), due: on && clock >= pref.time };
+    });
+    if (now.today !== day) return 'other_day';
+    if (!now.due) return 'off';
     const summary = await this.make(t, false);
     const claimed = await this.db.withTenant(dbCtx(t), async (tx) => {
       const [c] = (await tx.execute<{ id: string }>(sql`

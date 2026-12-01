@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { audit } from '../../common/audit';
 import { authorize } from '../../common/authorize';
 import { ProblemError } from '../../common/problem';
-import { uuidArray } from '../../common/record-access';
+import { hiddenFields, uuidArray } from '../../common/record-access';
 import { dbCtx, type TenantRequestContext } from '../../common/request-context';
 import { DB } from '../../infra/tokens';
 import { ReportsService } from '../reports/reports.service';
@@ -187,7 +187,7 @@ export class AiReportService {
       ] : []),
       ...(has('calls') ? [{ key: 'calls', query: reportQuery('calls', ['count', 'answered', 'ahtSec', 'talkHours'], 'agent'), current: false }] : []),
     ].filter((w) => fitsCaller(t, w.query));
-    const result = wanted.length ? await this.reports.runSections(t, wanted, { from: p.from, until: p.until }, { live: true }) : null;
+    const result = wanted.length ? await this.reports.runSections(t, wanted, { from: p.from, until: p.until }, { live: true, only: p.subject.id }) : null;
     const sec = (k: string) => rowOf(result?.sections.find((s) => s.key === k), p.subject.id);
     const got = (k: string) => wanted.some((w) => w.key === k);
     if (got('tasksNow')) { put('open_tasks', num(sec('tasksNow').open), 'count'); put('overdue_tasks', num(sec('tasksNow').overdue), 'count'); }
@@ -259,7 +259,9 @@ export class AiReportService {
           });
         }
       }
-      if (has('sales') && t.authz.enabledModules.has('sales_b2b')) {
+      // Field-level security: an opportunity whose name is hidden from the requester is not listed (figures stay).
+      const oppHidden = hiddenFields(t, 'opportunity');
+      if (has('sales') && t.authz.enabledModules.has('sales_b2b') && !oppHidden.has('name')) {
         const readable = await readableRecord(tx, t, sql`'opportunity'`, sql`o.id`);
         const where = sql`o.owner_user_id = ${p.subject.id} AND o.deleted_at IS NULL AND o.closed_at IS NULL AND ${readable}`;
         const opps = (await tx.execute<{ id: string; name: string; expected_close: string | null }>(sql`
@@ -267,7 +269,7 @@ export class AiReportService {
           ORDER BY o.expected_close NULLS LAST, o.id LIMIT ${limit.items}`)).rows;
         const [c] = (await tx.execute<{ n: number }>(sql`SELECT count(*)::int AS n FROM opportunities o WHERE ${where}`)).rows;
         truncated += Math.max(0, (c?.n ?? 0) - opps.length);
-        for (const o of opps) items.push({ id: `opportunity:${o.id}`, type: 'opportunity', recordId: o.id, title: cleanText(o.name, 140).text, fields: { expectedClose: o.expected_close } });
+        for (const o of opps) items.push({ id: `opportunity:${o.id}`, type: 'opportunity', recordId: o.id, title: cleanText(o.name, 140).text, fields: { expectedClose: oppHidden.has('expectedClose') ? null : o.expected_close } });
       }
     });
     return { subject: `${maskPii(p.subject.displayName)} · ${p.from} – ${p.until}`, metrics, items, truncated };

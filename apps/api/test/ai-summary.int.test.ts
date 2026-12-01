@@ -149,6 +149,14 @@ describe('the daily summary (AIS-01…10)', () => {
     await task(w.rep.c, 'Sabah işi');
     const jobs = h.app.get(AiJobsService);
     const run = () => jobs.process({ tenantId: w.tenantId, userId: w.rep.userId, feature: 'summary', jobId: uniq('j'), date: today() });
+    // Queued, then turned off (by the person, or AI by the Admin) before it ran: nothing is made or delivered.
+    await setConfig(w.rep.c, 'ai_assistant.summary', 'user', { enabled: false });
+    await run();
+    await setConfig(w.rep.c, 'ai_assistant.summary', 'user', { enabled: true });
+    await setAi(w, { enabled: false });
+    await run();
+    expect(await sql(`SELECT 1 FROM ai_summaries WHERE tenant_id = $1 AND user_id = $2`, [w.tenantId, w.rep.userId])).toEqual([]);
+    await setAi(w, { enabled: true });
     await run();
     await run();
     const [row] = await sql(`SELECT id::text, scheduled_at FROM ai_summaries WHERE tenant_id = $1 AND user_id = $2`, [w.tenantId, w.rep.userId]);
@@ -170,6 +178,27 @@ describe('the daily summary (AIS-01…10)', () => {
 });
 
 describe('the person report (AIR-01…11)', () => {
+  it('opportunity fields hidden from the requester stay out of the packet and the sources', async () => {
+    const w = await setup();
+    await setAi(w, { enabled: true });
+    ok(await w.rep.c.post('/v1/opportunities', { name: 'Gizli fırsat', segment: 'b2b', currency: 'TRY', expectedClose: '2026-12-20' }), 201);
+    const period = { from: today(), until: today() };
+    const make = async () => ok(await w.mgr.c.post(`${A}/reports`, { subjectUserId: w.rep.userId, ...period, scope: ['sales'] }), 201);
+    const opps = (r: Json) => items(r.result as Json).filter((i) => i.type === 'opportunity');
+    const first = await make();
+    expect(opps(first)).toHaveLength(1);
+    expect(metric(first.result as Json, 'open_opps')).toBe(1);
+    const roles = ok(await w.c.get('/v1/roles')).data as Json[];
+    const mgrRole = String(roles.find((x) => x.key === 'manager')?.id);
+    ok(await w.c.put('/v1/field-policies', { roleId: mgrRole, resourceType: 'opportunity', field: 'name', access: 'hidden' }));
+    const hidden = await make();
+    expect(opps(hidden)).toEqual([]);
+    expect(JSON.stringify(hidden)).not.toContain('Gizli fırsat');
+    expect(fake.received.at(-1)?.messages.map((m) => m.content).join(' ')).not.toContain('Gizli fırsat');
+    // The count is not a field: it stays.
+    expect(metric(hidden.result as Json, 'open_opps')).toBe(1);
+  });
+
   it('own and team reports with the requester’s rights, refusals, private notes, mentions, transparency, versions and sources', async () => {
     const w = await setup();
     await setAi(w, { enabled: true });
