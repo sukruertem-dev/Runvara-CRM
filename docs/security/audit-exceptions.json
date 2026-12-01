@@ -1,0 +1,4 @@
+{
+  "$comment": "High or critical advisories accepted for now (scripts/audit-gate.mjs): id (GHSA), package, why it does not apply or cannot be fixed yet, and the date it is looked at again.",
+  "exceptions": []
+}

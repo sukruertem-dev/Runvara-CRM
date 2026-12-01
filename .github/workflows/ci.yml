@@ -21,8 +21,12 @@ jobs:
         with: { node-version: 24, cache: pnpm }
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
-      - name: Design tokens, permission matrix, module catalogue, Data Service contract
+      - name: Design tokens, permission matrix, module catalogue, Data Service contract, AI eval, secrets
         run: pnpm check
+      # P13a: a high or critical advisory in a production dependency blocks the merge (exceptions with their reason in
+      # docs/security/audit-exceptions.json are passed with --ignore).
+      - name: Dependency audit (production, high and critical)
+        run: node scripts/audit-gate.mjs
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm test
