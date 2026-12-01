@@ -73,7 +73,8 @@ export class ManagerBoardService {
     private readonly approvals: ApprovalsService,
   ) {}
 
-  async board(t: TenantRequestContext, period: z.output<typeof ManagerPeriod>): Promise<Board> {
+  /** `live`: straight from the records, past the report cache (the AI summary's figures must be current). */
+  async board(t: TenantRequestContext, period: z.output<typeof ManagerPeriod>, opts: { live?: boolean } = {}): Promise<Board> {
     assertBoard(t);
     const { kind, people } = await scopedPeople(this.db, t);
     const oppMeasures = new Set(visibleParts(t, DATASETS.opportunities).measures.map((m) => m.key));
@@ -106,7 +107,7 @@ export class ManagerBoardService {
     };
     const wanted = (Object.keys(parts) as (keyof typeof parts)[]).flatMap((k) => (has[k] ? parts[k] : []));
 
-    const result = await this.reports.runSections(t, wanted, boardPeriod(period, t.tenant.timezone));
+    const result = await this.reports.runSections(t, wanted, boardPeriod(period, t.tenant.timezone), { live: opts.live === true });
     const sec = (key: string) => byPerson(result.sections.find((s) => s.key === key));
     const [tasksNow, tasksClosed, oppNow, oppWon, orders, calls] = ['tasksNow', 'tasksClosed', 'oppNow', 'oppWon', 'orders', 'calls'].map(sec) as [
       ReturnType<typeof byPerson>, ReturnType<typeof byPerson>, ReturnType<typeof byPerson>, ReturnType<typeof byPerson>, ReturnType<typeof byPerson>, ReturnType<typeof byPerson>];

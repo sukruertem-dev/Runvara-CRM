@@ -30,7 +30,7 @@ export interface ConfigKeyDef {
   check?: (effective: JsonObject) => { path: string; message: string }[];
 }
 
-export const NOTIFICATION_KINDS = ['mention', 'assigned', 'automation', 'approval'] as const;
+export const NOTIFICATION_KINDS = ['mention', 'assigned', 'automation', 'approval', 'ai_summary'] as const;
 export const NOTIFICATION_CHANNELS = ['in_app', 'email'] as const;
 
 const timeZones = new Set(Intl.supportedValuesOf('timeZone'));
@@ -126,7 +126,7 @@ export const CONFIG_KEYS: readonly ConfigKeyDef[] = [
       required: [...NOTIFICATION_KINDS],
       properties: Object.fromEntries(NOTIFICATION_KINDS.map((k) => [k, channels])),
     },
-    default: { mention: ['in_app'], assigned: ['in_app'], automation: ['in_app'], approval: ['in_app'] },
+    default: { mention: ['in_app'], assigned: ['in_app'], automation: ['in_app'], approval: ['in_app'], ai_summary: ['in_app'] },
   },
   {
     key: 'onboarding',
@@ -378,13 +378,13 @@ export const CONFIG_KEYS: readonly ConfigKeyDef[] = [
     key: 'ai_assistant.settings',
     module: 'ai_assistant',
     schemaVersion: 1,
-    description: 'AI assistant (AIP-04, P12a): off until the Admin turns it on; the features allowed, the model (from the platform registry), a monthly token cap below the plan, the output language, and consent for a model outside the platform (off by default; data then leaves it).',
+    description: 'AI assistant (AIP-04, P12a–b): off until the Admin turns it on; the features allowed, the model (from the platform registry), a monthly token cap below the plan, the output language, consent for a model outside the platform (off by default; data then leaves it), and the person-report policy (AIR-10: on or off, the longest period in days, the scopes allowed).',
     overridableAt: ['tenant'],
     portable: false,
     schema: {
       type: 'object',
       additionalProperties: false,
-      required: ['enabled', 'features', 'modelKey', 'monthlyTokenLimit', 'language', 'externalConsent'],
+      required: ['enabled', 'features', 'modelKey', 'monthlyTokenLimit', 'language', 'externalConsent', 'personReportsEnabled', 'personReportMaxDays', 'personReportScopes'],
       properties: {
         enabled: { type: 'boolean' },
         features: { type: 'array', uniqueItems: true, maxItems: 10, items: { enum: ['day', 'summary', 'report', 'query', 'notes'] } },
@@ -392,9 +392,33 @@ export const CONFIG_KEYS: readonly ConfigKeyDef[] = [
         monthlyTokenLimit: { anyOf: [{ type: 'null' }, { type: 'integer', minimum: 0, maximum: 1000000000 }] },
         language: { enum: ['auto', 'tr', 'en'] },
         externalConsent: { type: 'boolean' },
+        personReportsEnabled: { type: 'boolean' },
+        personReportMaxDays: { type: 'integer', minimum: 1, maximum: 366 },
+        personReportScopes: { type: 'array', uniqueItems: true, minItems: 1, maxItems: 4, items: { enum: ['tasks', 'notes', 'sales', 'calls'] } },
       },
     },
-    default: { enabled: false, features: ['day', 'summary', 'report', 'query', 'notes'], modelKey: null, monthlyTokenLimit: null, language: 'auto', externalConsent: false },
+    default: {
+      enabled: false, features: ['day', 'summary', 'report', 'query', 'notes'], modelKey: null, monthlyTokenLimit: null, language: 'auto', externalConsent: false,
+      personReportsEnabled: true, personReportMaxDays: 92, personReportScopes: ['tasks', 'notes', 'sales', 'calls'],
+    },
+  },
+  {
+    key: 'ai_assistant.summary',
+    module: 'ai_assistant',
+    schemaVersion: 1,
+    description: 'Daily summary (AIS-06, AIS-07): whether it is made each morning, at what local time, and whether it is also e-mailed. The notification follows the person’s choice for the ai_summary kind. The defaults are repeated in app.ai_summaries_due.',
+    overridableAt: ['tenant', 'user'],
+    schema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['enabled', 'time', 'email'],
+      properties: {
+        enabled: { type: 'boolean' },
+        time: { type: 'string', pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$' },
+        email: { type: 'boolean' },
+      },
+    },
+    default: { enabled: true, time: '08:30', email: false },
   },
   {
     key: 'dialer.retry_rules',

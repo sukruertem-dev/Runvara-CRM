@@ -5,7 +5,7 @@ import type { TenantRequestContext } from './request-context';
 /** What a notice needs of its context: background jobs have no request. */
 type NotifyContext = { tenant: { id: string }; principal: { userId: string }; automation?: TenantRequestContext['automation'] };
 
-export type NotificationKind = 'mention' | 'assigned' | 'automation' | 'approval';
+export type NotificationKind = 'mention' | 'assigned' | 'automation' | 'approval' | 'ai_summary';
 
 /** Creates in-app notifications (one per recipient and source; duplicates are ignored). Recipients who
  *  turned the in-app channel off for the kind get none. The actor is never notified of their own action. */

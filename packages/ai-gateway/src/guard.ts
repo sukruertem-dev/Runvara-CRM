@@ -5,7 +5,8 @@
 /** A metric of the deterministic packet: its value is the engine's, the model only names it. */
 export interface PacketMetric { label: string; value: number | string | null; unit?: 'count' | 'money' | 'percent' | 'seconds' | 'hours' }
 /** A record the packet lists; every narrative item must cite at least one of them (or a metric). */
-export interface PacketItem { id: string; type: string; recordId: string; title: string; fields?: Readonly<Record<string, string | number | boolean | null>> }
+/** `link`: where the item opens for the reader when not the record itself (a note opens on its record); never sent to the model. */
+export interface PacketItem { id: string; type: string; recordId: string; title: string; fields?: Readonly<Record<string, string | number | boolean | null>>; link?: { type: string; id: string } }
 
 export interface Packet {
   /** What the packet is about (shown to the model as context, e.g. "Ayşe's day, 30 Nov 2026"). */

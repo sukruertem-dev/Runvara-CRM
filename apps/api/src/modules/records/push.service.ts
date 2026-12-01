@@ -22,13 +22,13 @@ const TTL_SECONDS = 24 * 3600;
 interface PushJob { tenantId: string; userId: string; kind: string; sourceType: string; sourceId: string; occurredAt: string }
 
 const TEXT = {
-  tr: { mention: '{actor} sizi bir kayıtta andı', assigned: '{actor} size bir kayıt atadı', ask: 'Onayınızı bekleyen bir talep var', decided: 'Onay talebiniz sonuçlandı', other: 'Yeni bir bildiriminiz var', someone: 'Biri' },
-  en: { mention: '{actor} mentioned you on a record', assigned: '{actor} assigned you a record', ask: 'A request is waiting for your approval', decided: 'Your approval request was decided', other: 'You have a new notification', someone: 'Someone' },
+  tr: { mention: '{actor} sizi bir kayıtta andı', assigned: '{actor} size bir kayıt atadı', ask: 'Onayınızı bekleyen bir talep var', decided: 'Onay talebiniz sonuçlandı', summary: 'Günün özeti hazır', other: 'Yeni bir bildiriminiz var', someone: 'Biri' },
+  en: { mention: '{actor} mentioned you on a record', assigned: '{actor} assigned you a record', ask: 'A request is waiting for your approval', decided: 'Your approval request was decided', summary: 'Your daily summary is ready', other: 'You have a new notification', someone: 'Someone' },
 } as const;
 
 function titleOf(p: PersonalDelivery, kind: string, sourceType: string, actor: string | null): string {
   const t = TEXT[p.language];
-  const text = kind === 'mention' ? t.mention : kind === 'assigned' ? t.assigned : kind === 'approval' ? (sourceType === 'approval_request' ? t.ask : t.decided) : t.other;
+  const text = kind === 'mention' ? t.mention : kind === 'assigned' ? t.assigned : kind === 'approval' ? (sourceType === 'approval_request' ? t.ask : t.decided) : kind === 'ai_summary' ? t.summary : t.other;
   return text.replace('{actor}', actor ?? t.someone);
 }
 

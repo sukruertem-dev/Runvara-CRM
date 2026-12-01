@@ -13,7 +13,7 @@ import { targetPredicate } from '../approvals/targets.service';
 import { qaPredicate } from '../qa/qa.service';
 
 export { notify };
-const KINDS: readonly NotificationKind[] = ['mention', 'assigned', 'automation', 'approval'];
+const KINDS: readonly NotificationKind[] = ['mention', 'assigned', 'automation', 'approval', 'ai_summary'];
 
 type Row = {
   id: string; kind: NotificationKind; source_type: string; source_id: string; record_type: string; record_id: string;
@@ -41,6 +41,9 @@ export class NotificationsService {
     branches.push(sql`WHEN n.record_type = 'target' THEN EXISTS (SELECT 1 FROM sales_targets g WHERE g.id = n.record_id AND ${targetPredicate(t)})`);
     // A quality evaluation: the evaluated agent once it is scored, or whoever's QA scope covers the agent (A35).
     branches.push(sql`WHEN n.record_type = 'qa_evaluation' THEN EXISTS (SELECT 1 FROM qa_evaluations q WHERE q.id = n.record_id AND ${qaPredicate(t)})`);
+    // A daily summary is its owner's (the table's policy says so too) while the assistant module is on.
+    const assistant = t.authz.enabledModules.has('ai_assistant');
+    branches.push(sql`WHEN n.record_type = 'ai_summary' THEN ${assistant} AND EXISTS (SELECT 1 FROM ai_summaries s WHERE s.id = n.record_id AND s.user_id = ${t.principal.userId})`);
     return { accessible: sql`CASE ${sql.join(branches, sql` `)} ELSE false END`, title: sql`CASE ${sql.join(titles, sql` `)} END` };
   }
 
@@ -61,6 +64,7 @@ export class NotificationsService {
   /** Where a notice leads: the record and the place in it, or the screen that deals with it. */
   private linkOf(x: Row): string {
     if (x.kind === 'approval') return '/approvals';
+    if (x.record_type === 'ai_summary') return '/ai';
     if (x.record_type === 'target') return '/targets';
     if (x.record_type === 'webhook') return '/settings/integrations';
     if (x.record_type === 'qa_evaluation') return `/qa/evaluations/${x.record_id}`;

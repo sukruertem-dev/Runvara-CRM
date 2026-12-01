@@ -1472,7 +1472,8 @@
         ]
       },
       "configKeys": [
-        "ai_assistant.settings"
+        "ai_assistant.settings",
+        "ai_assistant.summary"
       ],
       "planEntitlement": {
         "includedIn": [

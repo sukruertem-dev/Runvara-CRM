@@ -1,5 +1,5 @@
 import { Body, Controller, Get, HttpCode, Param, Post, Put, Query, UseGuards } from '@nestjs/common';
-import { AiGlossaryPut, AiJobCreate, AiKillSwitch, AiModelInput, AiPreviewRequest, AiUsageQuery, type z } from '@flexa/contracts';
+import { AiGlossaryPut, AiJobCreate, AiKillSwitch, AiModelInput, AiPreviewRequest, AiReportRequest, AiSummaryRequest, AiUsageQuery, type z } from '@flexa/contracts';
 import { sql, type DbHandle } from '@flexa/db';
 import { Inject } from '@nestjs/common';
 import { TenantGuard } from '../../common/guards';
@@ -9,6 +9,8 @@ import { DB } from '../../infra/tokens';
 import { CurrentOperator, OperatorGuard, type OperatorPrincipal } from '../operator/operator.guard';
 import { AiAssistant, AiJobsService } from './ai-jobs.service';
 import { AiService } from './ai.service';
+import { AiReportService } from './report.service';
+import { AiSummaryService } from './summary.service';
 
 // P12a routes (docs/p12-plan.md §5–6). `/v1/ai` is the ai_assistant module's (off → 404 MODULE_DISABLED); the model
 // registry and the platform switch are the operator's.
@@ -16,7 +18,10 @@ import { AiService } from './ai.service';
 @Controller('v1/ai')
 @UseGuards(TenantGuard)
 export class AiController {
-  constructor(private readonly ai: AiService, private readonly assistant: AiAssistant, private readonly jobs: AiJobsService) {}
+  constructor(
+    private readonly ai: AiService, private readonly assistant: AiAssistant, private readonly jobs: AiJobsService,
+    private readonly summaries: AiSummaryService, private readonly reports: AiReportService,
+  ) {}
 
   @Get('status')
   status(@CurrentTenant() t: TenantRequestContext) {
@@ -38,6 +43,51 @@ export class AiController {
   @Get('jobs/:id')
   job(@CurrentTenant() t: TenantRequestContext, @Param('id') id: string) {
     return this.jobs.get(t, id);
+  }
+
+  // ------------------------------------------------------------------ P12b: daily summary
+  @Get('summary')
+  summary(@CurrentTenant() t: TenantRequestContext) {
+    return this.summaries.today(t);
+  }
+
+  @Post('summary')
+  @HttpCode(200)
+  makeSummary(@CurrentTenant() t: TenantRequestContext, @Body(new ZodPipe(AiSummaryRequest)) body: z.output<typeof AiSummaryRequest>) {
+    return this.summaries.make(t, body.refresh);
+  }
+
+  // ------------------------------------------------------------------ P12b: person report and transparency
+  @Get('reports/subjects')
+  reportSubjects(@CurrentTenant() t: TenantRequestContext) {
+    return this.reports.subjects(t);
+  }
+
+  @Post('reports')
+  @HttpCode(201)
+  createReport(@CurrentTenant() t: TenantRequestContext, @Client() c: ClientInfo, @Body(new ZodPipe(AiReportRequest)) body: z.output<typeof AiReportRequest>) {
+    return this.reports.create(t, body, c.ip);
+  }
+
+  @Get('reports')
+  listReports(@CurrentTenant() t: TenantRequestContext) {
+    return this.reports.list(t);
+  }
+
+  @Get('reports/:id')
+  report(@CurrentTenant() t: TenantRequestContext, @Param('id') id: string) {
+    return this.reports.get(t, id);
+  }
+
+  @Post('reports/:id/regenerate')
+  @HttpCode(201)
+  regenerate(@CurrentTenant() t: TenantRequestContext, @Client() c: ClientInfo, @Param('id') id: string) {
+    return this.reports.regenerate(t, id, c.ip);
+  }
+
+  @Get('about-me')
+  aboutMe(@CurrentTenant() t: TenantRequestContext) {
+    return this.reports.aboutMe(t);
   }
 
   @Get('glossary')
