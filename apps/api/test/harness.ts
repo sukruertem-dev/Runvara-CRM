@@ -54,7 +54,7 @@ export async function startHarness(overrides: Record<string, string> = {}, deps:
     LOG_LEVEL: process.env.TEST_LOG_LEVEL ?? 'silent',
     DATABASE_URL: process.env.TEST_DATABASE_URL,
     REDIS_URL: process.env.TEST_REDIS_URL,
-    FLEXA_MASTER_KEY: randomBytes(32).toString('base64'),
+    FLEXA_MASTER_KEY: process.env.TEST_MASTER_KEY ?? randomBytes(32).toString('base64'),
     API_PUBLIC_URL: 'http://api.flexa.test',
     WEB_BASE_URL: 'http://app.flexa.test',
     CORS_ORIGINS: 'http://app.flexa.test',

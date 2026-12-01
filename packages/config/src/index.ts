@@ -17,6 +17,8 @@ export const commonEnvSchema = z.object({
   DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
   REDIS_URL: z.url({ protocol: /^rediss?$/ }),
   FLEXA_MASTER_KEY: base64Key32,
+  /** Only during a master key rotation (docs/security/key-rotation.md): the key being replaced, still read. */
+  FLEXA_MASTER_KEY_PREVIOUS: blank(base64Key32),
   OTEL_EXPORTER_OTLP_ENDPOINT: z.url().optional(),
   OTEL_SERVICE_NAME: z.string().min(1).optional(),
   /** Shards of the domain-event queue (ADR-0014 §4). The relay and the consumers must agree; change it only
@@ -112,6 +114,12 @@ export const workerEnvSchema = commonEnvSchema.extend({
 
 export const migrateEnvSchema = z.object({
   DATABASE_OWNER_URL: z.url({ protocol: /^postgres(ql)?$/ }),
+});
+
+/** `node dist/cli.js rotate-master-key`: the new key and the one it replaces. */
+export const rotateKeyEnvSchema = migrateEnvSchema.extend({
+  FLEXA_MASTER_KEY: base64Key32,
+  FLEXA_MASTER_KEY_PREVIOUS: base64Key32,
 });
 
 export type CommonEnv = z.infer<typeof commonEnvSchema>;

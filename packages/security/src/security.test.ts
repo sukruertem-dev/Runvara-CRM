@@ -53,6 +53,21 @@ describe('envelope encryption', () => {
     expect(ring.platformKey('mfa').equals(ring.platformKey('mfa'))).toBe(true);
     expect(ring.platformKey('mfa').equals(ring.platformKey('other'))).toBe(false);
   });
+
+  it('reads with the previous master key during a rotation and writes with the current one', () => {
+    const oldKey = randomBytes(32).toString('base64');
+    const newKey = randomBytes(32).toString('base64');
+    const before = new KeyRing(oldKey);
+    const { dek, wrapped } = before.newTenantKey('t1');
+    const totp = encrypt(before.platformKey('mfa'), 'SECRET', 'mfa:u1');
+    expect(() => new KeyRing(newKey).unwrapTenantKey('t1', wrapped)).toThrow();
+    const during = new KeyRing(newKey, oldKey);
+    expect(during.unwrapTenantKey('t1', wrapped).equals(dek)).toBe(true);
+    expect(during.decryptPlatform('mfa', totp, 'mfa:u1').toString()).toBe('SECRET');
+    const rewrapped = during.wrapTenantKey('t1', dek);
+    expect(new KeyRing(newKey).unwrapTenantKey('t1', rewrapped).equals(dek)).toBe(true);
+    expect(() => new KeyRing(oldKey).unwrapTenantKey('t1', rewrapped)).toThrow();
+  });
 });
 
 describe('totp', () => {

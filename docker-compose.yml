@@ -9,6 +9,8 @@ x-node-env: &node-env
   LOG_LEVEL: info
   REDIS_URL: redis://redis:6379
   FLEXA_MASTER_KEY: ${FLEXA_MASTER_KEY:?run node scripts/dev-env.mjs}
+  # Only during a master key rotation (docs/security/key-rotation.md): the key being replaced.
+  FLEXA_MASTER_KEY_PREVIOUS: ${FLEXA_MASTER_KEY_PREVIOUS:-}
   DATABASE_URL: postgres://flexa_app:${FLEXA_APP_PASSWORD}@postgres:5432/flexa
 
 services:

@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { startTestDatabase, type TestDatabase } from '@flexa/db/testing';
 import { CreateBucketCommand, S3Client } from '@aws-sdk/client-s3';
 import { GenericContainer, Wait, type StartedTestContainer } from 'testcontainers';
@@ -31,6 +32,9 @@ export async function setup(): Promise<void> {
   }
   process.env.TEST_S3_ENDPOINT = endpoint;
   process.env.TEST_DATABASE_URL = db.appUrl;
+  process.env.TEST_OWNER_DATABASE_URL = db.ownerUrl;
+  // One master key for the whole run (every workspace wrapped by it), so the key rotation test rotates a real database.
+  process.env.TEST_MASTER_KEY = randomBytes(32).toString('base64');
   process.env.TEST_SUPER_DATABASE_URL = db.superUrl;
   process.env.TEST_RELAY_DATABASE_URL = db.relayUrl;
   process.env.TEST_REDIS_URL = `redis://${redis.getHost()}:${redis.getMappedPort(6379)}`;

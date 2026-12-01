@@ -3,7 +3,7 @@ import { can, permissionScope, recordScope, type RecordAction, type RecordResour
 import { ChangePasswordRequest, TotpConfirmRequest, UI_CAPABILITIES, type z } from '@flexa/contracts';
 import { eq, schema, sql, type DbHandle } from '@flexa/db';
 import { MODULES } from '@flexa/modules';
-import { decrypt, encrypt, generateRecoveryCodes, generateTotpSecret, totpUri, verifyTotp, type KeyRing } from '@flexa/security';
+import { encrypt, generateRecoveryCodes, generateTotpSecret, totpUri, verifyTotp, type KeyRing } from '@flexa/security';
 import { authEvent } from '../../common/audit';
 import { AccessGuard, TenantGuard } from '../../common/guards';
 import { ProblemError } from '../../common/problem';
@@ -130,7 +130,7 @@ export class MeController {
       const [m] = await tx.select().from(schema.userMfa).where(eq(schema.userMfa.userId, p.userId));
       if (!m) return 'missing' as const;
       if (m.totpEnabledAt) return 'enabled' as const;
-      const secret = decrypt(this.keys.platformKey('mfa'), m.totpSecretEnc, `mfa:${p.userId}`).toString();
+      const secret = this.keys.decryptPlatform('mfa', m.totpSecretEnc, `mfa:${p.userId}`).toString();
       const step = verifyTotp(secret, body.code, null);
       if (step === null) return 'bad' as const;
       await tx.update(schema.userMfa).set({ totpEnabledAt: new Date(), totpLastUsedStep: step, recoveryCodeHashes: hashes }).where(eq(schema.userMfa.userId, p.userId));
@@ -158,7 +158,7 @@ export class MeController {
     const ok = await this.db.withUser(p.userId, async (tx) => {
       const [m] = await tx.select().from(schema.userMfa).where(eq(schema.userMfa.userId, p.userId));
       if (!m?.totpEnabledAt) return false;
-      const secret = decrypt(this.keys.platformKey('mfa'), m.totpSecretEnc, `mfa:${p.userId}`).toString();
+      const secret = this.keys.decryptPlatform('mfa', m.totpSecretEnc, `mfa:${p.userId}`).toString();
       if (verifyTotp(secret, body.code, m.totpLastUsedStep ?? null) === null) return false;
       await tx.delete(schema.userMfa).where(eq(schema.userMfa.userId, p.userId));
       return true;
