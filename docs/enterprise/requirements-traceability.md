@@ -398,8 +398,8 @@ Yetki senaryoları ve `SCN-*` testleri `docs/enterprise/permission-matrix.yaml`'
 | **AIR-04** | Raporda yalnızca isteyenin yetkili olduğu kayıtlar bulunur | M | G12 | `T-AIR-04-a`<br>`T-AIR-04-b` | int<br>eval | `apps/api/test/ai-summary.int.test.ts` |
 | **AIR-05** | "Özel not" işaretli notlar başkasının raporuna girmez | M | G12 | `T-AIR-05-a`<br>`T-AIR-05-b` | int<br>eval | `apps/api/test/ai-summary.int.test.ts` |
 | **AIR-06** | Alıntı sınırı: kısa alıntı + kaynak bağlantısı; tam metin dökümü yok | S | G12 | `T-AIR-06-a`<br>`T-AIR-06-b` | unit<br>eval | `apps/api/test/ai-summary.int.test.ts` (280 karakter, maskeli) |
-| **AIR-07** | Rapor tanımı kaydedilir/zamanlanır (alıcı yetkisiyle üretilir) | S | G12 | `T-AIR-07-a` | int | `apps/api/test/integration/ai/report-saved-scheduled-recipient-scope.int.test.ts` |
-| **AIR-08** | Dışa aktarma (PDF/DOCX/MD) mevcut export politikasına bağlı; filigran ve audit | S | G12 | `T-AIR-08-a` | int | `apps/api/test/integration/ai/report-export-policy-watermark-audit.int.test.ts` |
+| **AIR-07** | Rapor tanımı kaydedilir/zamanlanır (alıcı yetkisiyle üretilir) | S | G12 | `T-AIR-07-a` | int | `apps/api/test/ai-query.int.test.ts` |
+| **AIR-08** | Dışa aktarma (PDF/DOCX/MD) mevcut export politikasına bağlı; filigran ve audit | S | G12 | `T-AIR-08-a` | int | `apps/api/test/ai-query.int.test.ts`, `apps/web/e2e/ai-query.spec.ts` |
 | **AIR-09** | Şeffaflık günlüğü: başkası hakkında rapor üretilince çalışan "Benim hakkımda üretilen raporlar" ekranında görür | M | G12 (G13) | `T-AIR-09-a`<br>`T-AIR-09-b` | int<br>e2e | `apps/api/test/ai-summary.int.test.ts`, `apps/web/e2e/ai-summary.spec.ts` |
 | **AIR-10** | Çalışan raporlama politikası: Admin kişi bazlı raporu açar/kapatır, dönem ve kapsam sınırı koyar | M | G12 | `T-AIR-10-a` | int | `apps/api/test/ai-summary.int.test.ts` |
 | **AIR-11** | Rapor çıktısı sürümlenir, üretim anındaki veri kapsamıyla saklanır; parametrelerle yeniden üretilebilir | S | G12 | `T-AIR-11-a` | int | `apps/api/test/ai-summary.int.test.ts`, `apps/web/e2e/ai-summary.spec.ts` |
@@ -409,21 +409,21 @@ Yetki senaryoları ve `SCN-*` testleri `docs/enterprise/permission-matrix.yaml`'
 
 | ID | Gereksinim (kısa) | Öncelik | Faz | Test ID(ler) | Test türü | Planlanan test konumu |
 |---|---|---|---|---|---|---|
-| **AIQ-01** | Doğal dil → mevcut güvenli sorgu dili ve rapor motoru araçları; serbest SQL üretimi yasak | M | G12 | `T-AIQ-01-a`<br>`T-AIQ-01-b`<br>`T-AIQ-01-c` | unit<br>int<br>sec | `packages/ai-gateway/src/**/tool-allowlist-no-raw-sql.test.ts`<br>`apps/api/test/integration/ai/nlq-uses-rql-tools.int.test.ts`<br>`apps/api/test/security/ai-no-free-sql.sec.test.ts` |
-| **AIQ-02** | Araçlar yalnızca okuma ve kullanıcının yetki bağlamıyla çalışır; kapsam dışı kayıt dönmez | M | G11 (G12) | `T-AIQ-02-a`<br>`T-AIQ-02-b` | int<br>eval | `apps/api/test/integration/ai/tools-read-only-authz-context.int.test.ts`<br>`packages/ai-gateway/eval/tool-scope-leak.eval.ts` |
-| **AIQ-03** | Yanıtlar kaynak bağlantılı; veri yoksa "bulunamadı" der, uydurmaz | M | G12 | `T-AIQ-03-a`<br>`T-AIQ-03-b` | int<br>eval | `apps/api/test/integration/ai/nlq-not-found-no-fabrication.int.test.ts`<br>`packages/ai-gateway/eval/nlq-sourced-answers.eval.ts` |
-| **AIQ-04** | Soru geçmişi kullanıcıya özel; saklama süresi ve silme politikası | S | G12 | `T-AIQ-04-a` | int | `apps/api/test/integration/ai/question-history-private-retention.int.test.ts` |
-| **AIQ-05** | Komut paleti (Cmd/Ctrl+K) ve özet kartlarından soru sorma | S | G13 | `T-AIQ-05-a` | e2e | `apps/web/e2e/ai/ask-from-command-palette.spec.ts` |
+| **AIQ-01** | Doğal dil → mevcut güvenli sorgu dili ve rapor motoru araçları; serbest SQL üretimi yasak | M | G12 | `T-AIQ-01-a`<br>`T-AIQ-01-b`<br>`T-AIQ-01-c` | unit<br>int<br>sec | `apps/api/test/ai-query.int.test.ts` |
+| **AIQ-02** | Araçlar yalnızca okuma ve kullanıcının yetki bağlamıyla çalışır; kapsam dışı kayıt dönmez | M | G11 (G12) | `T-AIQ-02-a`<br>`T-AIQ-02-b` | int<br>eval | `apps/api/test/ai-query.int.test.ts` |
+| **AIQ-03** | Yanıtlar kaynak bağlantılı; veri yoksa "bulunamadı" der, uydurmaz | M | G12 | `T-AIQ-03-a`<br>`T-AIQ-03-b` | int<br>eval | `apps/api/test/ai-query.int.test.ts` |
+| **AIQ-04** | Soru geçmişi kullanıcıya özel; saklama süresi ve silme politikası | S | G12 | `T-AIQ-04-a` | int | `apps/api/test/ai-query.int.test.ts` |
+| **AIQ-05** | Komut paleti (Cmd/Ctrl+K) ve özet kartlarından soru sorma | S | G13 | `T-AIQ-05-a` | e2e | `apps/web/e2e/ai-query.spec.ts` |
 | **AIQ-06** | Anlamsal (vektör) not arama | C | G12 sonrası (ADR onaylı ise) | `T-AIQ-06-a` | eval | `packages/ai-gateway/eval/semantic-note-search.eval.ts` |
 
 ### 4.22 11.2.2-E Not ve aksiyon
 
 | ID | Gereksinim (kısa) | Öncelik | Faz | Test ID(ler) | Test türü | Planlanan test konumu |
 |---|---|---|---|---|---|---|
-| **AIN-01** | Kayıt not/yorum zincirini özetleme ("Bu fırsatta ne oldu?") | S | G12 | `T-AIN-01-a`<br>`T-AIN-01-b` | int<br>eval | `apps/api/test/integration/ai/record-notes-summary.int.test.ts`<br>`packages/ai-gateway/eval/notes-summary.eval.ts` |
-| **AIN-02** | Aksiyon çıkarımı: nottan görev/geri arama önerisi; onaysız kayıt oluşmaz | S | G12 (G13) | `T-AIN-02-a`<br>`T-AIN-02-b` | int<br>e2e | `apps/api/test/integration/ai/action-suggestion-requires-approval.int.test.ts`<br>`apps/web/e2e/ai/action-suggestion-strip.spec.ts` |
+| **AIN-01** | Kayıt not/yorum zincirini özetleme ("Bu fırsatta ne oldu?") | S | G12 | `T-AIN-01-a`<br>`T-AIN-01-b` | int<br>eval | `apps/api/test/ai-query.int.test.ts`, `apps/web/e2e/ai-query.spec.ts` |
+| **AIN-02** | Aksiyon çıkarımı: nottan görev/geri arama önerisi; onaysız kayıt oluşmaz | S | G12 (G13) | `T-AIN-02-a`<br>`T-AIN-02-b` | int<br>e2e | `apps/api/test/ai-query.int.test.ts` |
 | **AIN-03** | Çağrı notu özetleme ve wrap-up/disposition önerisi (onaya bağlı) | C | G12 sonrası | `T-AIN-03-a` | int | `apps/api/test/integration/ai/call-note-summary-wrapup-suggestion.int.test.ts` |
-| **AIN-04** | Mention içeren notlar özetlenirken mention'lar bildirim tetiklemez | M | G12 | `T-AIN-04-a` | int | `apps/api/test/integration/ai/summary-mentions-no-notification.int.test.ts` |
+| **AIN-04** | Mention içeren notlar özetlenirken mention'lar bildirim tetiklemez | M | G12 | `T-AIN-04-a` | int | `apps/api/test/ai-query.int.test.ts` |
 
 ### 4.23 11.2.2-F Güvenlik, gizlilik ve yönetişim
 
@@ -436,7 +436,7 @@ Yetki senaryoları ve `SCN-*` testleri `docs/enterprise/permission-matrix.yaml`'
 | **AIG-05** | Ham istem/yanıt varsayılan saklanmaz; yalnızca üst veri; hata ayıklama kaydı Admin onaylı, süreli, maskeli | M | G11 | `T-AIG-05-a`<br>`T-AIG-05-b`<br>`T-AIG-05-c` | int<br>unit<br>int | `apps/api/test/ai-leak.int.test.ts` (schema and code scan) |
 | **AIG-06** | AI kullanımı audit'lenir (kim, hangi tür, hangi kapsam); Admin ve ekibi için Yönetici görür | M | G11 (G12) | `T-AIG-06-a` | int | `apps/api/test/ai.int.test.ts` (usage log, audit) |
 | **AIG-07** | Model tenant verisiyle eğitilmez/ince ayar yapılmaz; istemler sağlayıcıya geri bildirilmez | M | G11 | `T-AIG-07-a`<br>`T-AIG-07-b` | int<br>sec | `apps/api/test/integration/ai/no-training-no-provider-feedback-config.int.test.ts`<br>`apps/api/test/security/ai-egress-allowlist.sec.test.ts` |
-| **AIG-08** | KVKK/GDPR: kullanıcı silme/anonimleştirmede özet, rapor, soru geçmişi, embedding temizlenir | M | G12 | `T-AIG-08-a` | int | `apps/api/test/integration/privacy/user-anonymization-ai-artifacts.int.test.ts` |
+| **AIG-08** | KVKK/GDPR: kullanıcı silme/anonimleştirmede özet, rapor, soru geçmişi, embedding temizlenir | M | G12 | `T-AIG-08-a` | int | `apps/api/test/ai-query.int.test.ts` |
 | **AIG-09** | Hız sınırı ve kötüye kullanım koruması (kullanıcı/tenant); maliyet tavanı | M | G11 (G12, G13) | `T-AIG-09-a`<br>`T-AIG-09-b` | int<br>perf | `apps/api/test/integration/ai/rate-limit-cost-cap.int.test.ts`<br>`perf/k6/ai-morning-batch-load.js` |
 | **AIG-10** | Her AI çıktısı "AI tarafından üretildi" etiketi taşır; geri bildirim düğmesi | M | G13 | `T-AIG-10-a`<br>`T-AIG-10-b` | e2e<br>a11y | `apps/web/e2e/ai/ai-generated-label-all-outputs.spec.ts`<br>`apps/web/e2e/a11y/ai-label-icon-and-text.a11y.spec.ts` |
 | **AIG-11** | Model lisansı ve kullanım şartları kayıtlı; ticari uygunluk model eklenmeden önce doğrulanır | M | G11 | `T-AIG-11-a`<br>`T-AIG-11-b` | int<br>unit | `docs/adr/0025-ai-model-secimi.md`, `apps/api/test/ai.int.test.ts` (licence required) |
