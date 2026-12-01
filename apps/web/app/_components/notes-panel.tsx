@@ -14,6 +14,7 @@ import { useDirectory } from '../../lib/tasks';
 import { useMutationErrorToast } from '../(app)/tasks/_parts/cells';
 import { useAnchor, useFocusAnchor } from '../../lib/anchor';
 import { anchorClass, editorLabels } from './record-parts';
+import { RecordAiSummary } from '../(app)/ai/_parts/record-summary';
 
 type Notes = (typeof NoteListResponse)['_output'];
 
@@ -52,6 +53,7 @@ export function NotesPanel({ type, id, path }: { type: string; id: string; path:
 
   return (
     <div className="flex flex-col gap-4">
+      <RecordAiSummary type={type} id={id} />
       {list.isError ? (
         <ErrorState title={t('common.loadError')} retryLabel={t('common.retry')} onRetry={() => { void list.refetch(); }} />
       ) : !list.data ? (

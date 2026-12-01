@@ -59,7 +59,7 @@ test('günün özeti, kişi raporu ve şeffaflık', async ({ page }) => {
   await loginUi(page, mgr.email);
   await page.goto('/ai');
   await page.getByTestId('ai-tab-reports').click();
-  await page.getByRole('combobox', { name: 'Kişi' }).click();
+  await page.getByTestId('ai-report-form').getByRole('combobox', { name: 'Kişi' }).click();
   await page.getByRole('option', { name: `Ayşe ${tag}` }).click();
   await expect(page.getByText('"Benim hakkımda" ekranında görünür')).toBeVisible();
   await expectNoSeriousA11y(page, 'report builder');
