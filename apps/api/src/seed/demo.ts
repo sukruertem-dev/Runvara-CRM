@@ -5,9 +5,11 @@ import type { MailJob } from '@flexa/contracts';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import type { Mailer } from '../infra/tokens';
 
-const SLUG = process.env.SEED_TENANT_SLUG ?? 'flexa-demo';
+/** The default demo workspace; SEED_TENANT_SLUG picks another one. */
+const DEFAULT_SLUG = 'flexa-demo';
+const SLUG = process.env.SEED_TENANT_SLUG ?? DEFAULT_SLUG;
 /** The default workspace's addresses; another slug gets its own sub-domain (two demos side by side). */
-const domainOf = (slug: string): string => (slug === SLUG ? 'demo.flexa.test' : `${slug}.demo.flexa.test`);
+const domainOf = (slug: string): string => (slug === DEFAULT_SLUG ? 'demo.flexa.test' : `${slug}.demo.flexa.test`);
 
 /** Keeps mails in memory: the seed reads verification and invitation links from it instead of sending them. */
 export class MemoryMailer implements Mailer {
