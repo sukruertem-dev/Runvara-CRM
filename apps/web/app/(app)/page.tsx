@@ -8,11 +8,14 @@ import { PageContainer } from '../_components/app-shell';
 import { useShell } from '../_components/shell/shell-context';
 import { Dashboard } from './_dashboard/dashboard';
 import { OnboardingCard } from './_dashboard/onboarding-card';
+import { SummaryCard } from './ai/_parts/summary-card';
 
 export default function HomePage() {
   const { me, tenant, nav, can } = useApp();
   const { setNewTaskOpen } = useShell();
   const hasTasks = nav?.menu.some((m) => m.id === 'tasks') ?? false;
+  // AIS-07: today's summary on the home page while the assistant is the person's.
+  const hasAssistant = nav?.menu.some((m) => m.id === 'assistant') ?? false;
 
   return (
     <PageContainer wide>
@@ -39,6 +42,7 @@ export default function HomePage() {
       </div>
 
       <OnboardingCard />
+      {hasAssistant ? <div className="mb-6"><SummaryCard compact /></div> : null}
       <Dashboard />
     </PageContainer>
   );

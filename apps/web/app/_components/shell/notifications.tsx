@@ -3,7 +3,7 @@
 import type { NotificationListResponse } from '@flexa/contracts';
 import { Avatar, Button, cn, EmptyState, focusRing, IconButton, Popover, PopoverContent, PopoverTrigger, Skeleton, Tabs, TabsList, TabsTrigger, useToast } from '@flexa/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AtSign, Bell, BellOff, CheckCheck, Lock, Settings2, Stamp, UserCheck, Zap } from 'lucide-react';
+import { AtSign, Bell, BellOff, CheckCheck, Lock, Settings2, Sparkles, Stamp, UserCheck, Zap } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
@@ -18,7 +18,7 @@ type Out<T extends { _output: unknown }> = T['_output'];
 type NotificationList = Out<typeof NotificationListResponse>;
 type Notification = NotificationList['data'][number];
 
-const KIND_ICON = { mention: AtSign, assigned: UserCheck, automation: Zap, approval: Stamp } as const;
+const KIND_ICON = { mention: AtSign, assigned: UserCheck, automation: Zap, approval: Stamp, ai_summary: Sparkles } as const;
 
 /**
  * Bell + notification centre (§10.5.5): mentions on top via the "Anıldım" filter, unread marked with the
