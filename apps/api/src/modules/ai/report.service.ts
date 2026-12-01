@@ -145,17 +145,18 @@ export class AiReportService {
       task: `a report on one person's work over a period${self ? ' (their own report)' : ''}; the suggestions section holds suggestions only, worded as such`,
       sections: sectionsFor(p.scope),
     }, { subject: p.subject.id, from: p.from, until: p.until, scope: p.scope, detail: p.detail }, { fresh });
+    const scopes = `{${p.scope.join(',')}}`;
     const id = await this.db.withTenant(dbCtx(t), async (tx) => {
       const [r] = (await tx.execute<{ id: string }>(sql`
         INSERT INTO ai_report_runs (tenant_id, report_id, version, requested_by, subject_user_id, period_from, period_until, scope, detail, authz_hash, model_key, model_version, content)
-        VALUES (${t.tenant.id}, ${reportId}, ${version}, ${t.principal.userId}, ${p.subject.id}, ${p.from}::date, ${p.until}::date, ${`{${p.scope.join(',')}}`}::text[], ${p.detail},
+        VALUES (${t.tenant.id}, ${reportId}, ${version}, ${t.principal.userId}, ${p.subject.id}, ${p.from}::date, ${p.until}::date, ${scopes}::text[], ${p.detail},
           ${authzHash(t)}, ${result.model?.key ?? null}, ${result.model?.version ?? null}, ${JSON.stringify(result)}::jsonb)
         RETURNING id`)).rows;
       if (!r) throw new Error('the report was not stored');
       if (!self) {
         // AIR-09: the person learns that a report was made about them, by whom, for which period and scope.
         await tx.execute(sql`INSERT INTO ai_transparency_log (tenant_id, subject_user_id, requested_by, run_id, period_from, period_until, scope)
-          VALUES (${t.tenant.id}, ${p.subject.id}, ${t.principal.userId}, ${r.id}, ${p.from}::date, ${p.until}::date, ${`{${p.scope.join(',')}}`}::text[])`);
+          VALUES (${t.tenant.id}, ${p.subject.id}, ${t.principal.userId}, ${r.id}, ${p.from}::date, ${p.until}::date, ${scopes}::text[])`);
         await audit(tx, t.tenant.id, { action: 'ai.person_report', actorId: t.principal.userId, targetType: 'user', targetId: p.subject.id, ip, details: { from: p.from, until: p.until, scope: p.scope, version } });
       }
       await tx.execute(sql`INSERT INTO outbox_events (tenant_id, type, actor, payload, correlation_id)
