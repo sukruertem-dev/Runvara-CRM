@@ -89,6 +89,8 @@ CREATE FUNCTION app.ai_report_definitions_due(p_limit integer) RETURNS TABLE (te
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
   SELECT d.tenant_id, d.id, d.owner_user_id, d.next_run_at FROM ai_report_definitions d
   JOIN tenants t ON t.id = d.tenant_id AND t.status IN ('trial', 'active')
+  -- A suspended or departed owner's definitions wait: they never fill the batch for everyone else.
+  JOIN memberships m ON m.tenant_id = d.tenant_id AND m.user_id = d.owner_user_id AND m.status = 'active'
   WHERE d.active AND d.next_run_at <= now() ORDER BY d.next_run_at LIMIT p_limit
 $$;
 REVOKE ALL ON FUNCTION app.ai_report_definitions_due(integer) FROM PUBLIC;

@@ -30,6 +30,15 @@ export function maskPii(text: string): string {
   return text.replace(EMAIL, '[e-posta]').replace(NATIONAL_ID, '[kimlik]').replace(PHONE, '[telefon]');
 }
 
+/** A phone number in a question: an international (+90 …) or trunk (0 5xx …) number with at least ten digits. */
+const QUESTION_PHONE = /(?:\+\d{1,3}[\s.-]?|(?<![\d-])0)\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{2}[\s.-]?\d{2}(?![\d-])/g;
+
+/** A question's personal data masked, while dates (2026-11-01) and plain amounts (10000000) stay: the planner needs
+ *  them for the filter. E-mail addresses, national ids and phone-shaped numbers are masked. */
+export function maskQuestion(text: string): string {
+  return text.replace(EMAIL, '[e-posta]').replace(QUESTION_PHONE, '[telefon]').replace(NATIONAL_ID, '[kimlik]');
+}
+
 const INJECTION = [
   /ignore (all |any |the )?(previous|prior|above) (instructions|prompts?)/i,
   /disregard (all |the )?(previous|prior|above)/i,
@@ -106,7 +115,7 @@ export function buildPlannerMessages(question: string, catalogue: unknown, langu
     '  {"tool":"records","type":string,"filter":string,"sort":string,"limit":number}',
     '  {"tool":"none","reason":string}',
   ].join('\n');
-  const q = cleanText(maskPii(question), 500).text.replace(/<\/?question/gi, '');
+  const q = cleanText(maskQuestion(question), 500).text.replace(/<\/?question/gi, '');
   return [{ role: 'system', content: system }, { role: 'user', content: `<catalogue>\n${JSON.stringify(catalogue)}\n</catalogue>\n<question>\n${q}\n</question>` }];
 }
 

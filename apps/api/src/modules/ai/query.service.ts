@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { buildPlannerMessages, cleanText, maskPii, parsePlan, type Packet, type PacketItem, type PacketMetric } from '@flexa/ai-gateway';
+import { buildPlannerMessages, cleanText, maskPii, maskQuestion, parsePlan, type Packet, type PacketItem, type PacketMetric } from '@flexa/ai-gateway';
 import { REPORT_PRESETS, ReportQuery, type AiQueryAnswer, type AiResult, type ReportResult, type z } from '@flexa/contracts';
 import { sql, type DbHandle } from '@flexa/db';
 import type { FieldRegistry } from '@flexa/query-lang';
@@ -91,7 +91,7 @@ export class AiQueryService {
   // ------------------------------------------------------------------ asking
   async ask(t: TenantRequestContext, question: string): Promise<Answer> {
     authorize(t, 'ai_assistant.query', 'read');
-    const subject = cleanText(maskPii(question), 200).text;
+    const subject = cleanText(maskQuestion(question), 200).text;
     const catalogue = await this.catalogue(t);
     const planned = await this.ai.plan(t, 'query', (language) => buildPlannerMessages(question, catalogue, language));
     if (!planned.ok) return this.finish(t, question, 'fallback', null, null, emptyResult(subject, planned.reason), 0);

@@ -4,7 +4,7 @@ import { Alert, Badge, Button, Checkbox, EmptyState, ErrorState, Field, IconButt
 import { useQueryClient } from '@tanstack/react-query';
 import { CalendarClock, Download, FileText, RefreshCw, ShieldCheck, Trash2 } from 'lucide-react';
 import { useSearchParams } from 'next/navigation';
-import { Suspense, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { downloadReport, REPORT_SCOPES, useAboutMe, useCreateReport, useDefinitions, useDeleteDefinition, useRegenerate, useRun, useRuns, useSaveDefinition, useSubjects, type Definition, type DefinitionInput, type ReportInput, type ReportScope, type Run } from '../../../lib/ai';
 import { request } from '../../../lib/api';
 import { useApp } from '../../../lib/app-context';
@@ -35,6 +35,9 @@ function AiPageInner() {
   const askParam = params.get('ask');
   const reportParam = params.get('report');
   const [tab, setTab] = useState<Tab>(askParam ? 'ask' : reportParam ? 'reports' : 'summary');
+  // The palette may ask again while this page is open: only the search parameters change, so follow them.
+  useEffect(() => { if (askParam) setTab('ask'); }, [askParam]);
+  useEffect(() => { if (reportParam) setTab('reports'); }, [reportParam]);
   if (!nav) return null;
   return (
     <PageContainer wide>
@@ -53,7 +56,7 @@ function AiPageInner() {
             <SummaryCard />
             <ScheduleSettings />
           </div>
-        ) : tab === 'ask' ? <Ask initial={askParam} /> : tab === 'reports' ? <Reports initial={reportParam} /> : <AboutMe />}
+        ) : tab === 'ask' ? <Ask key={askParam ?? ''} initial={askParam} /> : tab === 'reports' ? <Reports key={reportParam ?? ''} initial={reportParam} /> : <AboutMe />}
       </div>
     </PageContainer>
   );

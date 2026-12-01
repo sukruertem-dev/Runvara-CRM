@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildMessages, cleanText, dataBlock, looksLikeInjection, maskPii, renderNarrative, validateNarrative, type Packet } from './guard';
+import { buildMessages, cleanText, dataBlock, looksLikeInjection, maskPii, maskQuestion, renderNarrative, validateNarrative, type Packet } from './guard';
 
 const packet: Packet = {
   subject: 'Ayşe, 30 Kasım', truncated: 0,
@@ -24,6 +24,15 @@ describe('input guards (AIG-02, AIG-03)', () => {
     const [system] = buildMessages({ task: 'a summary', sections: ['priorities'], language: 'tr', glossary: [{ term: 'Teklif', meaning: 'Proposal stage' }] }, packet);
     expect(system?.content).toContain('Turkish');
     expect(system?.content).toContain('Teklif: Proposal stage');
+  });
+});
+
+describe('question masking (P12c planner)', () => {
+  it('keeps dates and amounts the filter needs; masks e-mail, phone and national id', () => {
+    expect(maskQuestion('Show tasks closed between 2026-11-01 and 2026-11-30 with amount above 10000000'))
+      .toBe('Show tasks closed between 2026-11-01 and 2026-11-30 with amount above 10000000');
+    expect(maskQuestion('Ayşe +90 532 111 22 33 ya da 0532 111 22 33, a.b@firma.com, TC 12345678901'))
+      .toBe('Ayşe [telefon] ya da [telefon], [e-posta], TC [kimlik]');
   });
 });
 

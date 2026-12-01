@@ -202,6 +202,12 @@ describe('saved AI reports, export and erasure (AIR-07, AIR-08, AIG-08)', () => 
     expect(await svc.runOne(w.tenantId, w.mgr.userId, String(d.id))).toBe(false);
     expect((ok(await w.mgr.c.get(`${A}/report-definitions`)).data as Json[])[0]).toMatchObject({ lastStatus: 'skipped', lastReason: 'policy_off' });
     await setAi(w, { personReportsEnabled: true });
+    // A suspended owner's definitions are not picked up (they would otherwise fill every batch).
+    await sql(`UPDATE ai_report_definitions SET next_run_at = now() - interval '1 minute' WHERE id = $1`, [d.id]);
+    await sql(`UPDATE memberships SET status = 'suspended' WHERE tenant_id = $1 AND user_id = $2`, [w.tenantId, w.mgr.userId]);
+    expect(await sql(`SELECT id FROM app.ai_report_definitions_due(100000) WHERE id = $1`, [d.id])).toEqual([]);
+    await sql(`UPDATE memberships SET status = 'active' WHERE tenant_id = $1 AND user_id = $2`, [w.tenantId, w.mgr.userId]);
+    expect(await sql(`SELECT id::text FROM app.ai_report_definitions_due(100000) WHERE id = $1`, [d.id])).toEqual([{ id: d.id }]);
 
     // Export: the Admin (and a Manager while the export policy is on) as Markdown or PDF, watermarked and audited.
     const adminRun = ok(await w.c.post(`${A}/reports`, { subjectUserId: w.rep.userId, from: today(), until: today(), scope: ['tasks'] }), 201);
