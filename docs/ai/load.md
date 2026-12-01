@@ -11,6 +11,7 @@ Kanıt: `apps/api/test/ai-load.int.test.ts`. Ham sonuç: `docs/ai/load-run.json`
 
 ## Sonuç (2026-12-01, geliştirme makinesi, iki koşu)
 İkinci koşu, tam entegrasyon koşusunun içinde makine yüklüyken yapıldı. `load-run.json` ilk koşudur.
+
 | Ölçüt | Değer | Sınır |
 |---|---|---|
 | Görev listesi p95, yüksüz | 37 ms / 47 ms | — |
