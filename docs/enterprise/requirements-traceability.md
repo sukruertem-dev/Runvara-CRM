@@ -430,9 +430,9 @@ Yetki senaryoları ve `SCN-*` testleri `docs/enterprise/permission-matrix.yaml`'
 | ID | Gereksinim (kısa) | Öncelik | Faz | Test ID(ler) | Test türü | Planlanan test konumu |
 |---|---|---|---|---|---|---|
 | **AIG-01** | Tenant'lar arası izolasyon: istem, önbellek, vektör indeksi, günlük, kuyruk; tenant verisi başka tenant'ın istemine girmez | M | G11 (G13) | `T-AIG-01-a`<br>`T-AIG-01-b` | int<br>sec | `apps/api/test/ai-leak.int.test.ts` |
-| **AIG-02** | Prompt injection koruması: kullanıcı içeriği ayrı veri bloğunda, araç yetkisi okuma, çıktı doğrulayıcı | M | G11 (G13) | `T-AIG-02-a`<br>`T-AIG-02-b`<br>`T-AIG-02-c` | unit<br>eval<br>sec | `packages/ai-gateway/src/guard.test.ts`, `packages/ai-gateway/src/eval.ts` (injection scenarios) |
+| **AIG-02** | Prompt injection koruması: kullanıcı içeriği ayrı veri bloğunda, araç yetkisi okuma, çıktı doğrulayıcı | M | G11 (G13) | `T-AIG-02-a`<br>`T-AIG-02-b`<br>`T-AIG-02-c` | unit<br>eval<br>sec | `packages/ai-gateway/src/eval-gate.test.ts`, `apps/api/test/ai-redteam.int.test.ts` |
 | **AIG-03** | Veri azaltma: yalnızca gereken alanlar; alan politikası, gizli alan hariç; kişisel veri varsayılan maskelenir | M | G11 | `T-AIG-03-a`<br>`T-AIG-03-b` | unit<br>int | `packages/ai-gateway/src/guard.test.ts` (masking) |
-| **AIG-04** | Çıktı doğrulayıcı: sayısal tutarlılık, kaynak kimliği geçerliliği, yasaklı içerik | M | G11 (G12) | `T-AIG-04-a`<br>`T-AIG-04-b`<br>`T-AIG-04-c` | unit<br>unit<br>eval | `packages/ai-gateway/src/guard.test.ts`, `apps/api/test/ai.int.test.ts` (rejected) |
+| **AIG-04** | Çıktı doğrulayıcı: sayısal tutarlılık, kaynak kimliği geçerliliği, yasaklı içerik | M | G11 (G12) | `T-AIG-04-a`<br>`T-AIG-04-b`<br>`T-AIG-04-c` | unit<br>unit<br>eval | `packages/ai-gateway/src/guard.test.ts`, `packages/ai-gateway/src/eval-gate.test.ts` |
 | **AIG-05** | Ham istem/yanıt varsayılan saklanmaz; yalnızca üst veri; hata ayıklama kaydı Admin onaylı, süreli, maskeli | M | G11 | `T-AIG-05-a`<br>`T-AIG-05-b`<br>`T-AIG-05-c` | int<br>unit<br>int | `apps/api/test/ai-leak.int.test.ts` (schema and code scan) |
 | **AIG-06** | AI kullanımı audit'lenir (kim, hangi tür, hangi kapsam); Admin ve ekibi için Yönetici görür | M | G11 (G12) | `T-AIG-06-a` | int | `apps/api/test/ai.int.test.ts` (usage log, audit) |
 | **AIG-07** | Model tenant verisiyle eğitilmez/ince ayar yapılmaz; istemler sağlayıcıya geri bildirilmez | M | G11 | `T-AIG-07-a`<br>`T-AIG-07-b` | int<br>sec | `apps/api/test/integration/ai/no-training-no-provider-feedback-config.int.test.ts`<br>`apps/api/test/security/ai-egress-allowlist.sec.test.ts` |
@@ -440,7 +440,7 @@ Yetki senaryoları ve `SCN-*` testleri `docs/enterprise/permission-matrix.yaml`'
 | **AIG-09** | Hız sınırı ve kötüye kullanım koruması (kullanıcı/tenant); maliyet tavanı | M | G11 (G12, G13) | `T-AIG-09-a`<br>`T-AIG-09-b` | int<br>perf | `apps/api/test/integration/ai/rate-limit-cost-cap.int.test.ts`<br>`perf/k6/ai-morning-batch-load.js` |
 | **AIG-10** | Her AI çıktısı "AI tarafından üretildi" etiketi taşır; geri bildirim düğmesi | M | G13 | `T-AIG-10-a`<br>`T-AIG-10-b` | e2e<br>a11y | `apps/web/e2e/ai/ai-generated-label-all-outputs.spec.ts`<br>`apps/web/e2e/a11y/ai-label-icon-and-text.a11y.spec.ts` |
 | **AIG-11** | Model lisansı ve kullanım şartları kayıtlı; ticari uygunluk model eklenmeden önce doğrulanır | M | G11 | `T-AIG-11-a`<br>`T-AIG-11-b` | int<br>unit | `docs/adr/0025-ai-model-secimi.md`, `apps/api/test/ai.int.test.ts` (licence required) |
-| **AIG-12** | Çalışan verisi işleme için tenant bilgilendirme metni şablonu (hukuk onaylı) | S | G13 | `T-AIG-12-a` | e2e | `apps/web/e2e/ai-admin/employee-notice-template-shown.spec.ts` |
+| **AIG-12** | Çalışan verisi işleme için tenant bilgilendirme metni şablonu (hukuk onaylı) | S | G13 | `T-AIG-12-a` | e2e | `docs/ai/legal-checklist.md` (şablon; hukuk danışmanıyla doğrulanacak) |
 
 ### 4.24 11.2.2-G Arayüz ve kalite
 

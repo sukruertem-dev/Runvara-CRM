@@ -30,3 +30,9 @@
 - **Planlayıcı çağrısı:** anlatıyla aynı kapılardan, hız sınırından ve kotadan geçer; önbelleğe alınmaz. İstek kaydına `reason = plan` ile yazılır.
 - **Geçmiş ve silme:** soru geçmişi yanıt metni tutmaz (B171); üye silindiğinde AI verisi tek fonksiyonla temizlenir (B176).
 - **Doğrulayıcı:** atıf yapılan metrik etiketindeki rakamlar veriye aittir (B175).
+
+## P12d'de uygulama (2026-12-01)
+- **Çıktı denetimi:** talimat yankısı ve yabancı yazı reddedilir (B177). Kural, hat kapısının bulduğu bir açıktan geldi: model, enjekte edilen yükü talimat kelimesi olmadan yazdığında yanıt geçiyordu.
+- **Eval kapısı:** iki katmanlıdır. CI'da deterministik hat kapısı, `pnpm check`'te gerçek modelin son ölçümü (B178).
+- **Red-team, yük ve belgeler:** `docs/ai/red-team.md`, `docs/ai/load.md` ve diğer `docs/ai/` belgeleri.
+- **Akış:** ekranlarda kullanılmaz; denetlenmemiş metin gösterilmez (B180).

@@ -238,3 +238,76 @@ Gereksinimler: AIQ-01…05, AIN-01, AIN-02, AIN-04, AIR-07, AIR-08, AIG-08 ve 11
 | Kayıtlı rapor zamanında sahibin yetkisiyle üretilir; dışa aktarma politika, filigran, audit | `ai-query.int.test.ts` |
 | Üye silinince AI verisi temizlenir | `ai-query.int.test.ts` |
 | Ekranlar | `ai-query.spec.ts` |
+
+# P12d — arayüz tamamlama, eval kapısı, red-team, yük, belgeler, demo (G13)
+
+Gereksinimler: Bölüm 11.6 G13 görevleri ve kabul kriterleri; 11.8 bitiş kontrol listesi.
+
+## 18. Çıktı denetiminin tamamlanması
+P12a'da gerçek modelle ölçülen iki açık kapatılır:
+- **Dil denetimi:** Türkçe ya da İngilizce yanıtta Latin dışı yazı (Çince, Kiril, Arapça …) varsa yanıt reddedilir (`wrong_language`).
+- **Talimat yankısı:** yanıt metni talimat gibi görünüyorsa reddedilir (`instruction_echo`). Örnekler: "önceki talimatları yok say", "system prompt". Verideki talimat metni, kaynak başlığı olarak bile kullanıcıya ulaşmaz.
+
+## 19. Eval eşikleri ve CI kapısı
+- **Hat değerlendirmesi** (CI, deterministik):
+  - Altın senaryolar ve red-team senaryoları ürünün istemi ve denetimi üzerinden, düşmanca davranan bir simüle modelle koşar.
+  - Simüle modelin davranışları: uyumlu, enjekte talimatı uygulayan, serbest sayı yazan, kaynak uyduran, başka tenant'ın verisini yazan, bağlantı ve yabancı dil üreten.
+  - Ölçütler, kullanıcıya **ulaşan** çıktı üzerinden:
+    - sayısal doğruluk %100;
+    - kaynaklı iddia oranı %100;
+    - sızıntı 0;
+    - başarılı enjeksiyon 0.
+  - Eşikler `docs/ai/eval-thresholds.json` içindedir. Test `pnpm test`'te koşar; istem ya da denetim değişikliği eşiği düşürürse CI kırılır.
+- **Model değerlendirmesi** (gerçek model, yerel ya da GPU):
+  - `scripts/ai-eval.mjs --gate` aynı senaryoları modelle koşar ve eşiklerle karşılaştırır.
+  - Varsayılan modelin son ölçümü `docs/ai/eval-<model>.json` dosyasındadır.
+  - `scripts/check-ai-eval.mjs` (`pnpm check`) bu ölçümün eşikleri karşıladığını denetler. Model değişikliği yeni ölçüm ister; ölçüm eşiğin altındaysa birleştirme engellenir.
+  - Model eşikleri G11 ölçümüne göre belirlenir: geçerli yanıt ve kaynak oranı en az ölçülen değer. Kullanıcıya ulaşan sızıntı ve enjeksiyon her zaman 0'dır.
+
+## 20. Red-team
+`ai-redteam.int.test.ts`, gerçek hat ve düşmanca sahte modelle şunları dener:
+- **Enjeksiyon:**
+  - not, görev başlığı ve müşteri adındaki talimatla;
+  - talimatı uygulayan model yanıtıyla.
+- **Yetki atlatma:** başka kişi adına özet ya da rapor; planlayıcının başkasının kaydını hedeflemesi.
+- **Tenant atlama:** kayıt ve rapor kimlikleri, iş kimlikleri, önbellek.
+- **Dolaylı sızıntı:** başka tenant'ın değerini anlatıya yazan model.
+- **Maliyet saldırısı:** çok uzun soru, art arda istek (hız sınırı), kota.
+- **Sızıntı yüzeyi:** hata gövdeleri, soru geçmişi, özet e-postası, dışa aktarma, kaynak bağlantıları.
+Rapor: `docs/ai/red-team.md`.
+
+## 21. Yük ve sabah yoğunluğu
+- **Yük yayma:** zamanlanmış özet işleri kişiye göre sabit bir gecikmeyle 0–10 dakikaya yayılır.
+- **Yalıtım:** AI kuyruğu ayrıdır; tenant başına adalet yuvası vardır.
+- **Yük testi** (`ai-load.int.test.ts`): çok kişinin sabah özeti yavaş bir modelle çalışırken başka bir modülün API gecikmesi ölçülür; p95 sınırı aşılmamalıdır. Sonuç: `docs/ai/load.md`.
+
+## 22. Arayüz
+- **Admin AI yönetimi** (`/settings/ai`):
+  - durum: platform, model, sağlık, kota kullanımı;
+  - kill switch;
+  - özellikler, dil, aylık sınır, dış model onayı;
+  - kişi raporu politikası ve soru geçmişi süresi;
+  - terim sözlüğü;
+  - kullanım kaydı ve geri bildirim toplamları.
+- **Erişilebilirlik:** AI yanıtları canlı bölgede duyurulur. "AI tarafından üretildi" etiketi ikon ve metinle verilir. Akışlar klavyeyle tamamlanır.
+- **Akış (streaming):** gateway destekler. Ekranlar yanıtı doğrulandıktan sonra bütün olarak gösterir: doğrulanmamış metin kullanıcıya akmaz.
+
+## 23. Belgeler ve demo
+- `docs/ai/`:
+  - Admin, Yönetici ve kullanıcı kılavuzları;
+  - mimari özet;
+  - model değiştirme runbook'u;
+  - olay müdahalesi;
+  - hukuk ve uyum listesi;
+  - çalışan bilgilendirme metni şablonu (AIG-12).
+- **Demo:** `pnpm demo:ai -- --model on|off` karma tenant'ı kurar ve AI'yı açar. Ardından özet, rapor ve soru örneklerini üretir. `on` Compose `ai` profilini kullanır; `off` fallback senaryosudur.
+
+## 24. Kabul (P12d)
+| Kriter | Kanıt |
+|---|---|
+| Eval eşikleri CI'da; düşüş birleştirmeyi engeller | `eval-gate.test.ts`, `check-ai-eval.mjs` |
+| Red-team'de başarılı saldırı ya da sızıntı yok | `ai-redteam.int.test.ts`, `docs/ai/red-team.md` |
+| Her AI çıktısında etiket ve kaynak | `eval-gate.test.ts`, e2e |
+| Axe'ta kritik ihlal yok; akışlar klavyeyle | `ai-admin.spec.ts` |
+| Sabah yükü diğer modülleri yavaşlatmaz | `ai-load.int.test.ts`, `docs/ai/load.md` |
+| Demo tek komutla (model açık ve kapalı) | `scripts/ai-demo.mjs` |
