@@ -9,12 +9,13 @@ Kanıt: `apps/api/test/ai-load.int.test.ts`. Ham sonuç: `docs/ai/load-run.json`
 - **Ölçüm:** özetler üretilirken başka bir modülün ucu (görev listesi) 40 kez çağrılır; p95 gecikme yüksüz duruma göre karşılaştırılır.
 - **Aynı süreç:** API ve AI işçisi aynı süreçtedir. Üretimde işçi otomasyon sürecinde ayrıdır, yani ölçüm kötü durumu yansıtır.
 
-## Sonuç (2026-12-01, geliştirme makinesi)
+## Sonuç (2026-12-01, geliştirme makinesi, iki koşu)
+İkinci koşu, tam entegrasyon koşusunun içinde makine yüklüyken yapıldı. `load-run.json` ilk koşudur.
 | Ölçüt | Değer | Sınır |
 |---|---|---|
-| Görev listesi p95, yüksüz | 37 ms | — |
-| Görev listesi p95, sabah yükünde | 87 ms | 3 × yüksüz ya da 250 ms'nin büyüğü; en çok 750 ms |
-| 31 özetin bitmesi | 4,7 sn | — |
+| Görev listesi p95, yüksüz | 37 ms / 47 ms | — |
+| Görev listesi p95, sabah yükünde | 87 ms / 148 ms | 3 × yüksüz ya da 250 ms'nin büyüğü; en çok 750 ms |
+| 31 özetin bitmesi | 4,7 sn / 6,0 sn | — |
 | Tekrar | 0 (her özet bir kez) | 0 |
 
 ## Önlemler
