@@ -1,5 +1,27 @@
 # İlerleme
 
+## P12c — G12: akıllı sorgu, not özeti, kayıtlı AI raporu, geri bildirim, KVKK · 2026-12-01 · ✅ (CI PR'da çalışacak)
+
+> `docs/p12-plan.md` §13–17. P12'nin üçüncü adımı; sırada P12d (arayüz tamamlama, eval eşikleri CI kapısı, red-team, yük testi, belgeler).
+
+### Yapılanlar
+- **Akıllı sorgu** (AIQ-01…05):
+  - Model kişinin kataloğundan tek okuma aracı seçer (rapor motoru ya da RQL'li kayıt listesi); veri görmeden, SQL yazmadan (B170).
+  - Araç kişinin yetkisiyle çalışır; boş sonuçta "bulunamadı", uymayan planda "çevrilemedi".
+  - Soru geçmişi kişiye özeldir, yanıt metni tutmaz; 30 gün saklanır, tek tek ya da toptan silinir (B171).
+  - Komut paletinde "Asistana sor", `/ai` sayfasında "Sor" sekmesi.
+- **Not özeti ve öneri** (AIN-01, AIN-02, AIN-04): kaydın okunabilen notlarından özet; önerilen adım kişinin onayıyla göreve dönüşür, audit'e yazılır (B172).
+- **Kayıtlı AI raporu** (AIR-07): haftalık ya da aylık; sahibin o anki yetkisiyle üretilir; izin ya da politika yoksa atlanır ve nedeni yazılır; sahibe e-posta (B173).
+- **Dışa aktarma** (AIR-08): Markdown ve PDF; dışa aktarma politikası, filigran, audit (B174).
+- **Geri bildirim** (AI15): beğen ya da beğenme; AI kullanımını görenlere özellik başına toplamlar (B175).
+- **KVKK** (AIG-08): üye silinince AI verisi temizlenir (B176).
+- **Göç:** `0037_ai_query.sql`.
+
+### Testler
+- API entegrasyon, `ai-query.int.test.ts` (3 test): araçlar ve kapsam, bulunamadı, plan reddi, enjeksiyon, fallback, geçmiş ve saklama; not özeti, özel not, bahsetme, öneriden görev, geri bildirim; kayıtlı rapor, politika kapalıyken atlanma, dışa aktarma ve izinler, üye silme.
+- Birim: doğrulayıcıda metrik etiketi rakamları; worker `ai_report` şablonu.
+- E2E, `ai-query.spec.ts`: paletten soru, geçmişi temizleme, kayıt özeti, kayıtlı rapor, Markdown indirme; erişilebilirlik taraması.
+
 ## P12b — G12: günlük özet, kişi raporu, şeffaflık · 2026-12-01 · ✅ (CI PR'da çalışacak)
 
 > `docs/p12-plan.md` §9–12. P12'nin ikinci adımı; sırada P12c (akıllı sorgu, not özeti, kayıtlı ve zamanlanmış AI raporu, dışa aktarma).

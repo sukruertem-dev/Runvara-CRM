@@ -24,3 +24,9 @@
 - **Yetki özeti:** özet, saklandığı yetki özetiyle okunur; yetki değişince gösterilmez ve yeniden üretilir. Rapor açılırken kaynakları bugünkü yetkiyle yeniden denetlenir.
 - **Önbellek:** yenileme ve yeniden üretme istekleri anlatı önbelleğini atlar (`fresh`).
 - **Zamanlama:** iş kuyruğu P12a'daki `ai` kuyruğudur; zamanlanmış özet öncelik 10 ile kişinin isteklerinden sonra gelir. İş yalnızca kimlik ve gün taşır.
+
+## P12c'de uygulama (2026-12-01)
+- **Akıllı sorgu:** model yalnızca planlayıcıdır. Kişinin kataloğundan tek bir okuma aracı seçer (rapor motoru ya da RQL'li kayıt listesi), veriyi görmeden. Araç kişinin bağlamıyla çalışır, sonucu her AI yanıtı gibi veri paketidir. Serbest SQL yoktur; plan Zod şemasından ve motorun kendi denetiminden geçer (B170).
+- **Planlayıcı çağrısı:** anlatıyla aynı kapılardan, hız sınırından ve kotadan geçer; önbelleğe alınmaz. İstek kaydına `reason = plan` ile yazılır.
+- **Geçmiş ve silme:** soru geçmişi yanıt metni tutmaz (B171); üye silindiğinde AI verisi tek fonksiyonla temizlenir (B176).
+- **Doğrulayıcı:** atıf yapılan metrik etiketindeki rakamlar veriye aittir (B175).

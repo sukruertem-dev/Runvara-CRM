@@ -22,7 +22,7 @@ import {
   Select,
   useToast,
 } from '@flexa/ui';
-import { Briefcase, Building2, CheckSquare, Clock, Home, Keyboard, LifeBuoy, Moon, Plus, Search, UserRound, UserPlus } from 'lucide-react';
+import { Briefcase, Building2, CheckSquare, Clock, Home, Keyboard, LifeBuoy, Moon, Plus, Search, Sparkles, UserRound, UserPlus } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, type FormEvent } from 'react';
 import { ApiError } from '../../../lib/api';
@@ -75,6 +75,8 @@ export function CommandPalette() {
   }, [paletteOpen, tenantId]);
 
   const hasTasks = nav?.menu.some((m) => m.id === 'tasks') ?? false;
+  // AIQ-05: a question for the assistant straight from the palette.
+  const hasAssistant = nav?.menu.some((m) => m.id === 'assistant') ?? false;
   // Global search (P11a): every record type the caller may read.
   const search = useGlobalSearch(term, { enabled: paletteOpen, limit: 5 });
 
@@ -110,6 +112,11 @@ export function CommandPalette() {
           <CommandItem value={`search-all ${term}`} keywords={[query]} icon={<Search size={16} />} onSelect={() => { go(`/search?q=${encodeURIComponent(term)}`); }}>
             {t('palette.allResults', { q: term })}
           </CommandItem>
+          {hasAssistant ? (
+            <CommandItem value={`ask-assistant ${term}`} keywords={[query]} icon={<Sparkles size={16} />} onSelect={() => { go(`/ai?ask=${encodeURIComponent(term)}`); }}>
+              {t('palette.askAssistant', { q: term })}
+            </CommandItem>
+          ) : null}
         </CommandGroup>
       ) : null}
       <CommandGroup heading={t('palette.actions')}>

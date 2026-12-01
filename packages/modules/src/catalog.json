@@ -1460,6 +1460,11 @@
         {
           "name": "ai.report.generate",
           "kind": "on_demand"
+        },
+        {
+          "name": "ai.report.scheduled",
+          "kind": "cron",
+          "cron": "*/10 * * * *"
         }
       ],
       "events": {

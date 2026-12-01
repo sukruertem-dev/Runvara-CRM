@@ -86,6 +86,7 @@
 | `export.completed` | reporting_advanced | rows, watermark | audit |
 | `ai.summary.generated` (P12b) | ai_assistant | summaryId, userId, day, template, aiGenerated (anlatı var mı) | ölçüm |
 | `ai.report.generated` (P12b) | ai_assistant | runId, reportId, version, subjectUserId, self | ölçüm, audit (başkası hakkındaysa audit'e de `ai.person_report` yazılır) |
+| `ai.report.generated` (P12c, kayıtlı rapor) | ai_assistant | aynı yük; kayıtlı raporun çalışması da bu olayı yayınlar | ölçüm |
 | `ai.fallback_used` | ai_assistant | kind, status | ölçüm (P12a'dan beri `ai_requests` satırı bu bilgiyi taşır; olay yayınlanmıyor) |
 | `privacy.request_completed` | core | kind (export/erase) | audit |
 

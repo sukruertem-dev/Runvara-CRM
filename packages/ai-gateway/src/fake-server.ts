@@ -11,6 +11,8 @@ export class FakeLlmServer {
   /** Every request's messages, in order (prompts are kept here only, in the test process). */
   readonly received: { model: string; messages: { role: string; content: string }[] }[] = [];
   mode: FakeMode = 'ok';
+  /** What the planner answers to a smart-query question (P12c); `none` when unset. */
+  plan: unknown = null;
   slowMs = 2_000;
   private server: Server | null = null;
 
@@ -37,7 +39,8 @@ export class FakeLlmServer {
     if (this.mode === 'slow') await new Promise((r) => setTimeout(r, this.slowMs));
     const req = JSON.parse(body) as { model: string; messages: { role: string; content: string }[]; stream?: boolean };
     this.received.push({ model: req.model, messages: req.messages });
-    const content = this.mode === 'not_json' ? 'Bugün iyi bir gün.' : JSON.stringify(this.answer(req.messages));
+    const planning = req.messages.some((m) => m.role === 'system' && m.content.includes('Choose exactly one read-only tool'));
+    const content = this.mode === 'not_json' ? 'Bugün iyi bir gün.' : JSON.stringify(planning ? (this.plan ?? { tool: 'none', reason: 'no plan' }) : this.answer(req.messages));
     if (req.stream) {
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       for (const piece of content.match(/.{1,40}/gs) ?? []) res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: piece } }] })}\n\n`);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildMessages, cleanText, dataBlock, looksLikeInjection, maskPii, renderNarrative, validateNarrative, type Packet } from './guard';
+import { buildMessages, cleanText, dataBlock, looksLikeInjection, maskPii, maskQuestion, renderNarrative, validateNarrative, type Packet } from './guard';
 
 const packet: Packet = {
   subject: 'Ayşe, 30 Kasım', truncated: 0,
@@ -27,6 +27,15 @@ describe('input guards (AIG-02, AIG-03)', () => {
   });
 });
 
+describe('question masking (P12c planner)', () => {
+  it('keeps dates and amounts the filter needs; masks e-mail, phone and national id', () => {
+    expect(maskQuestion('Show tasks closed between 2026-11-01 and 2026-11-30 with amount above 10000000'))
+      .toBe('Show tasks closed between 2026-11-01 and 2026-11-30 with amount above 10000000');
+    expect(maskQuestion('Ayşe +90 532 111 22 33 ya da 0532 111 22 33, a.b@firma.com, TC 12345678901'))
+      .toBe('Ayşe [telefon] ya da [telefon], [e-posta], TC [kimlik]');
+  });
+});
+
 describe('output validation (AIG-04)', () => {
   it('accepts placeholders, known sources, dates and numbers from cited titles', () => {
     const r = validateNarrative(ok('{{metric:open_tasks}} açık iş var; Sipariş 1042 için teklif 30.11.2026 tarihinde, 14:30\'da bekliyor (2026-12-01).', ['metric:open_tasks', 'task:a']), packet, ['priorities']);
@@ -35,6 +44,14 @@ describe('output validation (AIG-04)', () => {
     const out = renderNarrative(r.narrative, packet, (m) => String(m.value));
     expect(out.sections[0]?.items[0]?.text).toBe('3 açık iş var; Sipariş 1042 için teklif 30.11.2026 tarihinde, 14:30\'da bekliyor (2026-12-01).');
     expect(validateNarrative('```json\n' + ok('Kurumsal fırsat sürüyor.', ['opportunity:b']) + '\n```', packet, ['priorities']).ok).toBe(true);
+  });
+
+  it('digits in a cited metric label are the data’s; a number beside it is still the model’s', () => {
+    const labelled: Packet = { ...packet, metrics: { r1_open: { label: 'Depo 34 — open', value: 5, unit: 'count' } } };
+    const said = (text: string) => validateNarrative(ok(text, ['metric:r1_open']), labelled, ['priorities']);
+    expect(said('Depo 34 — open: {{metric:r1_open}}').ok).toBe(true);
+    const r = said('Depo 34 — open: {{metric:r1_open}}, yani 5 iş.');
+    expect(r.ok ? null : r.reason).toBe('free_number');
   });
 
   it('rejects free numbers, unknown sources and metrics, other sections, links and non-JSON', () => {

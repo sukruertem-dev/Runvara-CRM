@@ -145,6 +145,8 @@ export const UI_CAPABILITIES = [
   // The manager's board (team or tenant scope only, B152) and team activity (A23, read).
   'manager.cockpit.view',
   'audit.read',
+  // P12c: exporting an AI person report (AI10; a Manager under report_export_enabled).
+  'ai_assistant.report.export',
 ] as const;
 
 export const NavigationResponse = z
@@ -371,6 +373,19 @@ export const MailJob = z.discriminatedUnion('template', [
       sections: z.array(z.object({ title: z.string(), lines: z.array(z.string()).max(10) })).max(4),
       /** No narrative today (AI unavailable, off or rejected): the figures alone are sent. */
       fallback: z.boolean(),
+      url: z.url(),
+    }),
+  }),
+  z.object({
+    template: z.literal('ai_report'),
+    to: z.string(),
+    locale: Locale,
+    vars: z.object({
+      tenantName: z.string(),
+      reportName: z.string(),
+      period: z.string(),
+      /** Made with the recipient's own rights; skipped when they may no longer report on the person (the reason). */
+      skipped: z.enum(['not_allowed', 'policy_off']).nullable(),
       url: z.url(),
     }),
   }),

@@ -1,10 +1,11 @@
 'use client';
 
-import { Alert, Badge, Button, Checkbox, EmptyState, ErrorState, Field, Input, Select, Skeleton, Switch, Tabs, TabsList, TabsTrigger, useToast } from '@flexa/ui';
+import { Alert, Badge, Button, Checkbox, EmptyState, ErrorState, Field, IconButton, Input, Select, Skeleton, Switch, Tabs, TabsList, TabsTrigger, useToast } from '@flexa/ui';
 import { useQueryClient } from '@tanstack/react-query';
-import { FileText, RefreshCw, ShieldCheck } from 'lucide-react';
-import { useState } from 'react';
-import { REPORT_SCOPES, useAboutMe, useCreateReport, useRegenerate, useRun, useRuns, useSubjects, type ReportInput, type ReportScope, type Run } from '../../../lib/ai';
+import { CalendarClock, Download, FileText, RefreshCw, ShieldCheck, Trash2 } from 'lucide-react';
+import { useSearchParams } from 'next/navigation';
+import { Suspense, useEffect, useState } from 'react';
+import { downloadReport, REPORT_SCOPES, useAboutMe, useCreateReport, useDefinitions, useDeleteDefinition, useRegenerate, useRun, useRuns, useSaveDefinition, useSubjects, type Definition, type DefinitionInput, type ReportInput, type ReportScope, type Run } from '../../../lib/ai';
 import { request } from '../../../lib/api';
 import { useApp } from '../../../lib/app-context';
 import { errorText } from '../../../lib/catalog';
@@ -12,18 +13,31 @@ import { ck, useConfigLayer, type ConfigLayer } from '../../../lib/config';
 import { dateTime, formatDate } from '../../../lib/format';
 import { t } from '../../../lib/i18n';
 import { PageContainer } from '../../_components/app-shell';
-import { Figures, Narrative, Sources } from './_parts/result';
+import { Ask } from './_parts/ask';
+import { Feedback, Figures, Narrative, Sources } from './_parts/result';
 import { SummaryCard } from './_parts/summary-card';
 
-// The AI assistant (P12b, docs/p12-plan.md §11): today's summary and its morning schedule, person reports (made with
-// the caller's rights; about someone else, logged for them) and what others made about the caller.
+// The AI assistant (P12b–c, docs/p12-plan.md §11, §13–15): today's summary and its morning schedule, questions about
+// one's data, person reports (made with the caller's rights; about someone else, logged for them; saved and scheduled;
+// exported under the policy) and what others made about the caller.
 
-type Tab = 'summary' | 'reports' | 'about';
-const TABS: readonly Tab[] = ['summary', 'reports', 'about'];
+type Tab = 'summary' | 'ask' | 'reports' | 'about';
+const TABS: readonly Tab[] = ['summary', 'ask', 'reports', 'about'];
 
 export default function AiPage() {
+  return <Suspense fallback={null}><AiPageInner /></Suspense>;
+}
+
+function AiPageInner() {
   const { nav } = useApp();
-  const [tab, setTab] = useState<Tab>('summary');
+  const params = useSearchParams();
+  // `?ask=` (command palette) opens the question tab; `?report=` (the saved report's e-mail) opens that report.
+  const askParam = params.get('ask');
+  const reportParam = params.get('report');
+  const [tab, setTab] = useState<Tab>(askParam ? 'ask' : reportParam ? 'reports' : 'summary');
+  // The palette may ask again while this page is open: only the search parameters change, so follow them.
+  useEffect(() => { if (askParam) setTab('ask'); }, [askParam]);
+  useEffect(() => { if (reportParam) setTab('reports'); }, [reportParam]);
   if (!nav) return null;
   return (
     <PageContainer wide>
@@ -42,7 +56,7 @@ export default function AiPage() {
             <SummaryCard />
             <ScheduleSettings />
           </div>
-        ) : tab === 'reports' ? <Reports /> : <AboutMe />}
+        ) : tab === 'ask' ? <Ask key={askParam ?? ''} initial={askParam} /> : tab === 'reports' ? <Reports key={reportParam ?? ''} initial={reportParam} /> : <AboutMe />}
       </div>
     </PageContainer>
   );
@@ -105,13 +119,14 @@ function ScheduleForm({ layer }: { layer: ConfigLayer }) {
 }
 
 // ------------------------------------------------------------------ person reports (AIR-01…11)
-function Reports() {
-  const [open, setOpen] = useState<string | null>(null);
+function Reports({ initial }: { initial: string | null }) {
+  const [open, setOpen] = useState<string | null>(initial && /^[0-9a-f-]{36}$/i.test(initial) ? initial : null);
   if (open) return <RunView id={open} onBack={() => { setOpen(null); }} onOpen={setOpen} />;
   return (
     <div className="flex flex-col gap-4">
       <Builder onMade={setOpen} />
       <RunList onOpen={setOpen} />
+      <SavedReports onOpen={setOpen} />
     </div>
   );
 }
@@ -229,6 +244,7 @@ function RunList({ onOpen }: { onOpen: (id: string) => void }) {
 }
 
 function RunView({ id, onBack, onOpen }: { id: string; onBack: () => void; onOpen: (id: string) => void }) {
+  const { can } = useApp();
   const run = useRun(id);
   const again = useRegenerate();
   const { toast } = useToast();
@@ -258,7 +274,112 @@ function RunView({ id, onBack, onOpen }: { id: string; onBack: () => void; onOpe
       <Figures result={r.result} />
       <div className="rounded-card border border-line bg-surface p-4"><Narrative result={r.result} /></div>
       <Sources result={r.result} />
+      <div className="flex flex-wrap items-center gap-2">
+        {r.result.aiGenerated ? <div className="min-w-0 flex-1"><Feedback feature="report" targetId={r.id} /></div> : <div className="flex-1" />}
+        {can('ai_assistant.report.export') ? (['md', 'pdf'] as const).map((f) => (
+          <Button key={f} size="sm" variant="secondary" icon={<Download aria-hidden size={14} />} data-testid={`ai-export-${f}`}
+            onClick={() => { downloadReport(r.id, f, `ai-report-${r.period.from}-${r.period.until}-v${String(r.version)}.${f}`).catch((e: unknown) => { toast({ kind: 'error', title: errorText(e) }); }); }}>
+            {t(`ai.export.${f}`)}
+          </Button>
+        )) : null}
+      </div>
     </div>
+  );
+}
+
+// ------------------------------------------------------------------ saved and scheduled reports (AIR-07)
+const WEEKDAYS = [1, 2, 3, 4, 5, 6, 7] as const;
+const weekdayName = (d: number) => new Intl.DateTimeFormat(undefined, { weekday: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(2024, 0, d)));
+
+function SavedReports({ onOpen }: { onOpen: (id: string) => void }) {
+  const { me } = useApp();
+  const list = useDefinitions();
+  const subjects = useSubjects();
+  const save = useSaveDefinition();
+  const remove = useDeleteDefinition();
+  const { toast } = useToast();
+  const blank: DefinitionInput = { name: '', subjectUserId: me.user.id, period: 'last7', scope: ['tasks'], detail: 'standard', frequency: 'weekly', hour: 8, weekday: 1, dayOfMonth: null };
+  const [v, setV] = useState<DefinitionInput>(blank);
+  const [error, setError] = useState<string | null>(null);
+  if (list.isError) return <ErrorState title={errorText(list.error)} retryLabel={t('common.retry')} onRetry={() => { void list.refetch(); }} />;
+  if (!list.data || !subjects.data) return <Skeleton className="h-32 w-full" />;
+  const allowed = REPORT_SCOPES.filter((x) => subjects.data.scopes.includes(x));
+  async function submit(): Promise<void> {
+    setError(null);
+    try {
+      await save.mutateAsync({ id: null, body: v });
+      setV(blank);
+      toast({ kind: 'success', title: t('cat.saved') });
+    } catch (e) {
+      setError(errorText(e));
+    }
+  }
+  const lastText = (d: Definition) => (d.lastStatus === 'generated' ? t('ai.saved.last.generated') : d.lastStatus === 'skipped' ? t('ai.saved.last.skipped', { reason: t(`ai.saved.reason.${d.lastReason === 'policy_off' ? 'policy_off' : 'not_allowed'}`) }) : null);
+  return (
+    <section className="flex flex-col gap-3 rounded-card border border-line bg-surface p-4" aria-labelledby="ai-saved">
+      <div>
+        <h2 id="ai-saved" className="m-0 text-base font-semibold">{t('ai.saved.title')}</h2>
+        <p className="m-0 mt-1 text-sm text-fg-muted">{t('ai.saved.lead')}</p>
+      </div>
+      {list.data.data.length === 0 ? <EmptyState icon={CalendarClock} title={t('ai.saved.empty')} description={t('ai.saved.lead')} /> : (
+        <ul className="m-0 flex list-none flex-col gap-1 p-0" data-testid="ai-saved-list">
+          {list.data.data.map((d) => (
+            <li key={d.id} className="flex flex-wrap items-center gap-2 border-b border-line py-2 text-sm last:border-0" data-testid="ai-saved-row">
+              <span className="min-w-0 flex-1 font-semibold">{d.name} · {d.subject.displayName}</span>
+              <span className="text-xs text-fg-muted">{t('ai.saved.next', { when: dateTime(d.nextRunAt) })}</span>
+              {lastText(d) ? <Badge tone={d.lastStatus === 'skipped' ? 'warning' : 'success'}>{lastText(d)}</Badge> : null}
+              {d.lastRunId ? <Button size="sm" variant="ghost" onClick={() => { onOpen(d.lastRunId ?? ''); }}>{t('ai.saved.lastRun')}</Button> : null}
+              <IconButton size="sm" label={`${t('ai.saved.delete')}: ${d.name}`} onClick={() => { remove.mutateAsync(d.id).catch((e: unknown) => { toast({ kind: 'error', title: errorText(e) }); }); }}><Trash2 aria-hidden size={14} /></IconButton>
+            </li>
+          ))}
+        </ul>
+      )}
+      <form method="post" className="flex flex-col gap-3 border-t border-line pt-3" onSubmit={(e) => { e.preventDefault(); void submit(); }} data-testid="ai-saved-form">
+        <h3 className="m-0 text-sm font-semibold">{t('ai.saved.new')}</h3>
+        {error ? <Alert kind="error">{error}</Alert> : null}
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Field label={t('ai.saved.name')}><Input value={v.name} onChange={(e) => { setV({ ...v, name: e.target.value }); }} maxLength={120} required data-testid="ai-saved-name" /></Field>
+          <Field label={t('ai.report.subject')}>
+            <Select value={v.subjectUserId} onValueChange={(x) => { setV({ ...v, subjectUserId: x }); }} aria-label={t('ai.report.subject')}
+              options={subjects.data.data.map((p) => ({ value: p.id, label: p.id === me.user.id ? t('ai.report.me', { name: p.displayName }) : p.displayName }))} />
+          </Field>
+          <Field label={t('ai.saved.period')}>
+            <Select value={v.period} onValueChange={(x) => { setV({ ...v, period: x as DefinitionInput['period'] }); }} aria-label={t('ai.saved.period')}
+              options={(['last7', 'last30', 'thisMonth', 'lastMonth'] as const).map((p) => ({ value: p, label: t(`ai.saved.period.${p}`) }))} />
+          </Field>
+        </div>
+        <fieldset className="m-0 flex flex-wrap gap-4 border-0 p-0">
+          <legend className="mb-1 text-sm font-medium">{t('ai.report.scope')}</legend>
+          {allowed.map((x) => (
+            <label key={x} className="inline-flex items-center gap-2 text-sm">
+              <Checkbox checked={v.scope.includes(x)} onCheckedChange={(on) => { setV({ ...v, scope: on === true ? [...v.scope, x] : v.scope.filter((y) => y !== x) }); }} aria-label={t(`ai.report.scope.${x}`)} />
+              <span aria-hidden>{t(`ai.report.scope.${x}`)}</span>
+            </label>
+          ))}
+        </fieldset>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Field label={t('ai.saved.frequency')}>
+            <Select value={v.frequency} aria-label={t('ai.saved.frequency')}
+              onValueChange={(x) => { setV(x === 'weekly' ? { ...v, frequency: 'weekly', weekday: 1, dayOfMonth: null } : { ...v, frequency: 'monthly', weekday: null, dayOfMonth: 1 }); }}
+              options={[{ value: 'weekly', label: t('ai.saved.weekly') }, { value: 'monthly', label: t('ai.saved.monthly') }]} />
+          </Field>
+          {v.frequency === 'weekly' ? (
+            <Field label={t('ai.saved.weekday')}>
+              <Select value={String(v.weekday ?? 1)} aria-label={t('ai.saved.weekday')} onValueChange={(x) => { setV({ ...v, weekday: Number(x) }); }}
+                options={WEEKDAYS.map((d) => ({ value: String(d), label: weekdayName(d) }))} />
+            </Field>
+          ) : (
+            <Field label={t('ai.saved.day')}>
+              <Input type="number" min={1} max={28} value={v.dayOfMonth ?? 1} onChange={(e) => { setV({ ...v, dayOfMonth: Number(e.target.value) }); }} required />
+            </Field>
+          )}
+          <Field label={t('ai.saved.hour')}>
+            <Input type="number" min={0} max={23} value={v.hour} onChange={(e) => { setV({ ...v, hour: Number(e.target.value) }); }} required data-testid="ai-saved-hour" />
+          </Field>
+        </div>
+        <div className="flex justify-end"><Button type="submit" disabled={!v.name.trim() || v.scope.length === 0} loading={save.isPending} data-testid="ai-saved-save">{t('ai.saved.save')}</Button></div>
+      </form>
+    </section>
   );
 }
 

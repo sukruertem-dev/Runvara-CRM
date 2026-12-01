@@ -85,21 +85,26 @@ export class UserPrivacyService {
         if (/new owner|same person/.test(msg)) throw new ProblemError('VALIDATION_FAILED', msg);
         throw e;
       }
+      // AIG-08: their AI data goes too (summaries, reports by and about them, saved reports, questions, feedback).
+      const ai = (await tx.execute<{ r: Record<string, number> }>(sql`SELECT app.erase_member_ai(${userId}) AS r`)).rows[0]?.r ?? {};
       // The audit trail keeps the person's id (a pseudonym once anonymized), never their name or e-mail.
-      await audit(tx, t.tenant.id, { action: 'user.erased', actorId: t.principal.userId, targetType: 'user', targetId: userId, ip, details: { transferTo: body.transferTo, ...result } });
+      await audit(tx, t.tenant.id, { action: 'user.erased', actorId: t.principal.userId, targetType: 'user', targetId: userId, ip, details: { transferTo: body.transferTo, ...result, ai } });
       return result;
     });
   }
 
   /** Daily: read notifications and old import files past the workspace's retention. */
-  async applyRetention(): Promise<{ notifications: number; imports: number }> {
+  async applyRetention(): Promise<{ notifications: number; imports: number; questions: number }> {
     const tenants = await this.db.withAnonymous(async (tx) => (await tx.execute<{ id: string }>(sql`SELECT id FROM app.live_tenant_ids() AS id`)).rows.map((r) => r.id));
-    const out = { notifications: 0, imports: 0 };
+    const out = { notifications: 0, imports: 0, questions: 0 };
     for (const tenantId of tenants) {
       try {
         await this.db.withTenant({ tenantId, userId: null }, async (tx) => {
           const p = await settingValue(tx, 'privacy.retention') as { readNotificationsDays: number; importFilesDays: number };
           out.notifications += (await tx.execute<{ n: number }>(sql`SELECT app.purge_read_notifications(${p.readNotificationsDays}) AS n`)).rows[0]?.n ?? 0;
+          // AIQ-04: question history past the workspace's retention.
+          const ai = await settingValue(tx, 'ai_assistant.settings');
+          out.questions += (await tx.execute<{ n: number }>(sql`SELECT app.purge_ai_query_history(${Number(ai.queryHistoryDays)}) AS n`)).rows[0]?.n ?? 0;
           const old = (await tx.execute<{ id: string; file_key: string }>(sql`
             SELECT id, file_key FROM record_imports WHERE created_at < now() - make_interval(days => ${p.importFilesDays}) AND status NOT IN ('queued', 'running', 'validating') LIMIT 500`)).rows;
           for (const i of old) {

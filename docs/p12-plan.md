@@ -179,3 +179,62 @@ Gereksinimler: AIS-01…10, AIR-01…06, AIR-09…11; 11.4 karar senaryoları (�
 | Zamanlanmış özet kişinin saat diliminde, bir kez, doğru kapsamla | `ai-summary.int.test.ts` |
 | Model yokken her özellik fallback ile çalışır | `ai-summary.int.test.ts`, `ai-summary.spec.ts` |
 | Ekranlar | `ai-summary.spec.ts` |
+
+# P12c — akıllı sorgu, not özeti, kayıtlı AI raporu, geri bildirim, KVKK (G12)
+
+Gereksinimler: AIQ-01…05, AIN-01, AIN-02, AIN-04, AIR-07, AIR-08, AIG-08 ve 11.4'teki enjeksiyon ve KVKK senaryoları. Vektör araması (AIQ-06) ve çağrı notu özeti (AIN-03) "C" önceliklidir; bu adımda yok.
+
+## 13. Akıllı sorgu
+- **Akış** (AIQ-01, AIQ-02):
+  1. Model soruyu tek bir **okuma aracına** çevirir. Seçenekler: `report` (rapor motoru sorgusu), `records` (kayıt listesi, RQL süzgeçli) ya da `none`.
+  2. Araç kataloğu kişinin göreceği veri kümelerinden, ölçülerden, gruplamalardan ve alanlardan kurulur; gizli alan katalogda yoktur.
+  3. Plan Zod şemasıyla ve motorun kendi denetimiyle doğrulanır. Serbest SQL yoktur; RQL mevcut derleyiciden geçer.
+  4. Araç kişinin bağlamıyla çalışır (rapor kapsamı, okuma predicate'i, FLS). Sonuç veri paketidir; anlatı P12a hattından geçer.
+- **Tek adım:** model veriyi görmeden aracı seçer, araç bir kez çalışır. Kayıtlardaki talimat benzeri metin araç çağıramaz.
+- **Bulunamadı** (AIQ-03): sonuç boşsa model çağrılmadan "bulunamadı" döner. Plan doğrulanamazsa ya da araç `none` ise soru yanıtlanamaz der.
+- **Geçmiş** (AIQ-04): `ai_query_history` kişiye özeldir: soru, plan, sonuç durumu ve sayısı; yanıt metni yoktur.
+  - Saklama süresi `ai_assistant.settings.queryHistoryDays` (varsayılan 30).
+  - Kişi tek tek ya da tümünü siler.
+- **Giriş** (AIQ-05): komut paletinde "Asistana sor", `/ai` sayfasında "Sor" sekmesi.
+
+## 14. Not özeti ve öneri
+- **Not özeti** (AIN-01): `POST /v1/ai/records/{type}/{id}/summary`.
+  - Kişinin okuyabildiği kayıt; notlar standart, özel olanlar yalnızca yazarına.
+  - Son 50 not 280 karakterle alıntılanır ve maskelenir.
+  - Bölümler: ne oldu, açık noktalar, önerilen adımlar.
+  - Bahsetmeler bildirim tetiklemez (AIN-04).
+- **Öneriden görev** (AIN-02, AI12): kişi öneriyi görev formunda düzenleyip onaylar.
+  - `POST /v1/ai/suggestions/task`: `suggestion.accept` izni ve görev oluşturma yetkisiyle, kayda bağlı görev açar.
+  - İşlem audit'e yazılır. Onaysız kayıt oluşmaz.
+
+## 15. Kayıtlı ve zamanlanmış AI raporu, dışa aktarma
+- **Tanım** (AIR-07, AI09): `ai_report_definitions`: ad, konu kişi, göreli dönem, kapsam, ayrıntı, sıklık (haftalık ya da aylık, gün ve saat), saat dilimi.
+  - Sahibi tanımı yönetir; alıcı sahibidir.
+  - Rapor zamanı gelince sahibin o anki yetkisiyle üretilir (kişi raporu kuralları, şeffaflık).
+  - Sahip artık o kişi hakkında rapor üretemiyorsa çalışma atlanır ve nedeni kaydedilir.
+  - Sahibe e-posta bağlantısı gider (`ai_report` şablonu).
+- **Dışa aktarma** (AIR-08, AI10): `GET /v1/ai/reports/{id}/export?format=md|pdf`.
+  - `ai_assistant.report.export` izni gerekir; Yönetici için `report_export_enabled` politikası da.
+  - Rapor dışa aktarma politikasının filigranı uygulanır; işlem audit'e yazılır.
+  - İçerik görüntülemedeki gibi kaynakları yeniden denetlenmiş sürümdür.
+
+## 16. Geri bildirim ve KVKK
+- **Geri bildirim** (AI15): `POST /v1/ai/feedback`: özellik, hedef, beğen ya da beğenme, isteğe bağlı neden.
+  - Kullanım ekranında özellik başına toplamlar.
+- **KVKK** (AIG-08): üye silindiğinde `app.erase_member_ai` şunları siler:
+  - kişinin özetleri;
+  - kişinin ürettiği ve kişi hakkındaki rapor sürümleri ile rapor tanımları;
+  - soru geçmişi ve geri bildirim notları;
+  - kişi hakkındaki şeffaflık kayıtları.
+  - İstek üst verisi (`ai_requests`) takma kimlikle kalır.
+
+## 17. Kabul (P12c)
+| Kriter | Kanıt |
+|---|---|
+| Soru rapor motoru ya da kayıt aracıyla, kişinin yetkisiyle yanıtlanır; serbest SQL yok; kapsam dışı kayıt dönmez | `ai-query.int.test.ts` |
+| Bulunamadı, plan reddi, enjeksiyon (nottaki talimat araç çağırmaz), model yokken fallback | `ai-query.int.test.ts` |
+| Soru geçmişi kişiye özel, silinir, süresi dolan temizlenir | `ai-query.int.test.ts` |
+| Not özeti yetkiyle; öneriden görev yalnızca onayla ve izinle | `ai-query.int.test.ts` |
+| Kayıtlı rapor zamanında sahibin yetkisiyle üretilir; dışa aktarma politika, filigran, audit | `ai-query.int.test.ts` |
+| Üye silinince AI verisi temizlenir | `ai-query.int.test.ts` |
+| Ekranlar | `ai-query.spec.ts` |

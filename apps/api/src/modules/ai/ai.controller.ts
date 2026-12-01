@@ -1,5 +1,6 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Put, Query, UseGuards } from '@nestjs/common';
-import { AiGlossaryPut, AiJobCreate, AiKillSwitch, AiModelInput, AiPreviewRequest, AiReportRequest, AiSummaryRequest, AiUsageQuery, type z } from '@flexa/contracts';
+import { Body, Controller, Delete, Get, HttpCode, Param, Post, Put, Query, Res, UseGuards } from '@nestjs/common';
+import { AiFeedbackCreate, AiGlossaryPut, AiJobCreate, AiKillSwitch, AiModelInput, AiPreviewRequest, AiQueryRequest, AiReportDefinitionInput, AiReportExportQuery, AiReportRequest, AiSuggestionTask, AiSummaryRequest, AiUsageQuery, type z } from '@flexa/contracts';
+import type { FastifyReply } from 'fastify';
 import { sql, type DbHandle } from '@flexa/db';
 import { Inject } from '@nestjs/common';
 import { TenantGuard } from '../../common/guards';
@@ -9,6 +10,10 @@ import { DB } from '../../infra/tokens';
 import { CurrentOperator, OperatorGuard, type OperatorPrincipal } from '../operator/operator.guard';
 import { AiAssistant, AiJobsService } from './ai-jobs.service';
 import { AiService } from './ai.service';
+import { contentDisposition } from '../../infra/storage';
+import { AiNotesService } from './notes-summary.service';
+import { AiQueryService } from './query.service';
+import { AiReportDefinitionsService } from './report-definitions.service';
 import { AiReportService } from './report.service';
 import { AiSummaryService } from './summary.service';
 
@@ -21,6 +26,7 @@ export class AiController {
   constructor(
     private readonly ai: AiService, private readonly assistant: AiAssistant, private readonly jobs: AiJobsService,
     private readonly summaries: AiSummaryService, private readonly reports: AiReportService,
+    private readonly query: AiQueryService, private readonly notes: AiNotesService, private readonly definitions: AiReportDefinitionsService,
   ) {}
 
   @Get('status')
@@ -83,6 +89,84 @@ export class AiController {
   @HttpCode(201)
   regenerate(@CurrentTenant() t: TenantRequestContext, @Client() c: ClientInfo, @Param('id') id: string) {
     return this.reports.regenerate(t, id, c.ip);
+  }
+
+  @Get('reports/:id/export')
+  async exportReport(@CurrentTenant() t: TenantRequestContext, @Client() c: ClientInfo, @Param('id') id: string, @Query(new ZodPipe(AiReportExportQuery)) q: z.output<typeof AiReportExportQuery>, @Res() reply: FastifyReply): Promise<void> {
+    const f = await this.definitions.exportRun(t, id, q.format, c.ip);
+    await reply.header('content-type', f.contentType).header('content-disposition', contentDisposition(f.fileName)).header('cache-control', 'private, no-store')
+      .header('x-content-type-options', 'nosniff').send(f.body);
+  }
+
+  // ------------------------------------------------------------------ P12c: saved and scheduled AI reports (AIR-07)
+  @Get('report-definitions')
+  listDefinitions(@CurrentTenant() t: TenantRequestContext) {
+    return this.definitions.list(t);
+  }
+
+  @Post('report-definitions')
+  @HttpCode(201)
+  createDefinition(@CurrentTenant() t: TenantRequestContext, @Body(new ZodPipe(AiReportDefinitionInput)) body: z.output<typeof AiReportDefinitionInput>) {
+    return this.definitions.create(t, body);
+  }
+
+  @Put('report-definitions/:id')
+  updateDefinition(@CurrentTenant() t: TenantRequestContext, @Param('id') id: string, @Body(new ZodPipe(AiReportDefinitionInput)) body: z.output<typeof AiReportDefinitionInput>) {
+    return this.definitions.update(t, id, body);
+  }
+
+  @Delete('report-definitions/:id')
+  @HttpCode(204)
+  async removeDefinition(@CurrentTenant() t: TenantRequestContext, @Param('id') id: string): Promise<void> {
+    await this.definitions.remove(t, id);
+  }
+
+  // ------------------------------------------------------------------ P12c: smart query (AIQ-01…04)
+  @Post('query')
+  @HttpCode(200)
+  ask(@CurrentTenant() t: TenantRequestContext, @Body(new ZodPipe(AiQueryRequest)) body: z.output<typeof AiQueryRequest>) {
+    return this.query.ask(t, body.question);
+  }
+
+  @Get('queries')
+  queries(@CurrentTenant() t: TenantRequestContext) {
+    return this.query.history(t);
+  }
+
+  @Delete('queries')
+  @HttpCode(204)
+  async forgetAll(@CurrentTenant() t: TenantRequestContext): Promise<void> {
+    await this.query.forget(t, null);
+  }
+
+  @Delete('queries/:id')
+  @HttpCode(204)
+  async forgetOne(@CurrentTenant() t: TenantRequestContext, @Param('id') id: string): Promise<void> {
+    await this.query.forget(t, id);
+  }
+
+  // ------------------------------------------------------------------ P12c: note summary, suggestions, feedback
+  @Post('records/:type/:id/summary')
+  @HttpCode(200)
+  recordSummary(@CurrentTenant() t: TenantRequestContext, @Param('type') type: string, @Param('id') id: string) {
+    return this.notes.summarize(t, type, id);
+  }
+
+  @Post('suggestions/task')
+  @HttpCode(201)
+  acceptTask(@CurrentTenant() t: TenantRequestContext, @Client() c: ClientInfo, @Body(new ZodPipe(AiSuggestionTask)) body: z.output<typeof AiSuggestionTask>) {
+    return this.notes.acceptTask(t, body, c.ip);
+  }
+
+  @Post('feedback')
+  @HttpCode(201)
+  feedback(@CurrentTenant() t: TenantRequestContext, @Body(new ZodPipe(AiFeedbackCreate)) body: z.output<typeof AiFeedbackCreate>) {
+    return this.notes.feedback(t, body);
+  }
+
+  @Get('feedback')
+  feedbackSummary(@CurrentTenant() t: TenantRequestContext) {
+    return this.notes.feedbackSummary(t);
   }
 
   @Get('about-me')

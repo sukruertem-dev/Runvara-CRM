@@ -1,8 +1,8 @@
 'use client';
 
-import type { AiAboutMeResponse, AiReportListResponse, AiReportRequest, AiReportRunView, AiReportSubjects, AiResult, AiSummaryView, z } from '@flexa/contracts';
+import type { AiAboutMeResponse, AiQueryAnswer, AiQueryHistoryResponse, AiReportDefinitionInput, AiReportDefinitionView, AiReportListResponse, AiReportRequest, AiReportRunView, AiReportSubjects, AiResult, AiSummaryView, z } from '@flexa/contracts';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ApiError, request } from './api';
+import { ApiError, request, requestBlob } from './api';
 
 // The AI assistant's screens (P12b, docs/p12-plan.md §11): the daily summary, person reports and the transparency log.
 // Every figure is the report engine's, computed by the API with the caller's rights; the narrative is the model's,
@@ -79,4 +79,75 @@ export function sourceHref(item: Result['packet']['items'][number]): string | nu
   if (item.type === 'target') return '/targets';
   if (item.type === 'task' || ['account', 'contact', 'lead', 'opportunity', 'case'].includes(item.type)) return `/r/${item.type}/${item.recordId}`;
   return null;
+}
+
+// ------------------------------------------------------------------ P12c: smart query, record summary, feedback, saved reports
+export type QueryAnswer = z.output<typeof AiQueryAnswer>;
+export type QueryHistory = z.output<typeof AiQueryHistoryResponse>;
+export type Definition = z.output<typeof AiReportDefinitionView>;
+export type DefinitionInput = z.input<typeof AiReportDefinitionInput>;
+export type Feature = Result['feature'];
+
+export function useAsk() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (question: string) => request<QueryAnswer>('/v1/ai/query', { method: 'POST', body: { question } }),
+    onSuccess: () => { void qc.invalidateQueries({ queryKey: [...KEY, 'queries'] }); },
+  });
+}
+
+export const useQueries = () =>
+  useQuery({ queryKey: [...KEY, 'queries'], queryFn: ({ signal }) => request<QueryHistory>('/v1/ai/queries', { signal }), retry: false });
+
+export function useForgetQuery() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string | null) => request<unknown>(id ? `/v1/ai/queries/${id}` : '/v1/ai/queries', { method: 'DELETE' }),
+    onSuccess: () => { void qc.invalidateQueries({ queryKey: [...KEY, 'queries'] }); },
+  });
+}
+
+export const useRecordSummary = () =>
+  useMutation({ mutationFn: (v: { type: string; id: string }) => request<Result>(`/v1/ai/records/${v.type}/${v.id}/summary`, { method: 'POST' }) });
+
+export function useAcceptTask() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { related: { type: string; id: string }; title: string; dueAt: string | null }) => request<{ id: string }>('/v1/ai/suggestions/task', { method: 'POST', body: v }),
+    onSuccess: () => { void qc.invalidateQueries({ queryKey: ['tasks'] }); },
+  });
+}
+
+export const useFeedback = () =>
+  useMutation({ mutationFn: (v: { feature: Feature; targetId: string | null; rating: 'up' | 'down' }) => request<{ id: string }>('/v1/ai/feedback', { method: 'POST', body: v }) });
+
+export const useDefinitions = () =>
+  useQuery({ queryKey: [...KEY, 'definitions'], queryFn: ({ signal }) => request<{ data: Definition[] }>('/v1/ai/report-definitions', { signal }), retry: false });
+
+export function useSaveDefinition() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { id: string | null; body: DefinitionInput }) =>
+      request<Definition>(v.id ? `/v1/ai/report-definitions/${v.id}` : '/v1/ai/report-definitions', { method: v.id ? 'PUT' : 'POST', body: v.body }),
+    onSuccess: () => { void qc.invalidateQueries({ queryKey: [...KEY, 'definitions'] }); },
+  });
+}
+
+export function useDeleteDefinition() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => request<unknown>(`/v1/ai/report-definitions/${id}`, { method: 'DELETE' }),
+    onSuccess: () => { void qc.invalidateQueries({ queryKey: [...KEY, 'definitions'] }); },
+  });
+}
+
+/** AIR-08: the report as a file, saved by the browser. */
+export async function downloadReport(id: string, format: 'md' | 'pdf', fileName: string): Promise<void> {
+  const blob = await requestBlob(`/v1/ai/reports/${id}/export?format=${format}`);
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  a.click();
+  URL.revokeObjectURL(url);
 }
