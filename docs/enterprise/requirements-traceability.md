@@ -377,32 +377,32 @@ Yetki senaryoları ve `SCN-*` testleri `docs/enterprise/permission-matrix.yaml`'
 
 | ID | Gereksinim (kısa) | Öncelik | Faz | Test ID(ler) | Test türü | Planlanan test konumu |
 |---|---|---|---|---|---|---|
-| **AIS-01** | Kullanıcı günlük özeti: bugünün, geciken, tamamlanan görevler, yaklaşan son tarihler | M | G12 | `T-AIS-01-a`<br>`T-AIS-01-b` | int<br>eval | `apps/api/test/integration/ai/daily-summary-data-pack.int.test.ts`<br>`packages/ai-gateway/eval/summary-user-tr-en.eval.ts` |
-| **AIS-02** | Satış temsilcisi özeti: sıcak fırsatlar, bekleyen teklifler, açık siparişler, hedef, dokunulmamış fırsatlar | M | G12 | `T-AIS-02-a`<br>`T-AIS-02-b` | int<br>eval | `apps/api/test/integration/ai/summary-sales-rep.int.test.ts`<br>`packages/ai-gateway/eval/summary-sales-rep.eval.ts` |
-| **AIS-03** | Çağrı temsilcisi özeti: çağrı sayısı, ortalama süre, bekleyen geri aramalar, disposition dağılımı | S | G12 | `T-AIS-03-a` | int | `apps/api/test/integration/ai/summary-call-agent.int.test.ts` |
-| **AIS-04** | Yönetici özeti: ekip hedefi, kişi bazlı durum, geciken onaylar, riskler, öne çıkan notlar | M | G12 | `T-AIS-04-a`<br>`T-AIS-04-b` | int<br>eval | `apps/api/test/integration/ai/summary-manager-team-scope.int.test.ts`<br>`packages/ai-gateway/eval/summary-manager.eval.ts` |
-| **AIS-05** | Admin özeti: tenant geneli durum, kullanım, anormallikler | C | G12 sonrası | `T-AIS-05-a` | int | `apps/api/test/integration/ai/summary-admin-tenant-wide.int.test.ts` |
-| **AIS-06** | İstek üzerine ve zamanlanmış (kullanıcı saat diliminde, varsayılan 08:30) üretim; tek sefer | M | G12 | `T-AIS-06-a`<br>`T-AIS-06-b` | int<br>int | `apps/api/test/integration/ai/summary-on-demand.int.test.ts`<br>`apps/worker/test/integration/ai/scheduled-summary-timezone-once.int.test.ts` |
-| **AIS-07** | Teslim kanalları: uygulama içi kart, bildirim (G6), e-posta; tercihler, "özeti kapat" | M | G12 (G13) | `T-AIS-07-a`<br>`T-AIS-07-b` | int<br>e2e | `apps/api/test/integration/ai/summary-delivery-channels.int.test.ts`<br>`apps/web/e2e/ai/summary-dismiss-preferences.spec.ts` |
-| **AIS-08** | Sabit bölümler (Öncelikler, Riskler, Başarılar, Sonraki adımlar); metrikler motordan, anlatı modelden | M | G12 | `T-AIS-08-a`<br>`T-AIS-08-b` | unit<br>eval | `packages/ai-gateway/src/**/summary-fixed-sections.test.ts`<br>`packages/ai-gateway/eval/numeric-exactness.eval.ts` |
-| **AIS-09** | Özet yalnızca kullanıcının yetkili olduğu kayıtları içerir (segment, kapsam, alan politikası) | M | G12 | `T-AIS-09-a`<br>`T-AIS-09-b` | int<br>eval | `apps/api/test/integration/ai/summary-authz-scope.int.test.ts`<br>`packages/ai-gateway/eval/out-of-scope-leak.eval.ts` |
-| **AIS-10** | Önbellek: aynı gün/kullanıcı için yinelenen üretim engellenir; anahtar yetki durumunu içerir | M | G12 | `T-AIS-10-a`<br>`T-AIS-10-b` | int<br>int | `apps/api/test/integration/ai/summary-cache-key-entitlements.int.test.ts`<br>`apps/api/test/integration/ai/summary-cache-invalidate-on-permission-change.int.test.ts` |
+| **AIS-01** | Kullanıcı günlük özeti: bugünün, geciken, tamamlanan görevler, yaklaşan son tarihler | M | G12 | `T-AIS-01-a`<br>`T-AIS-01-b` | int<br>eval | `apps/api/test/ai-summary.int.test.ts` |
+| **AIS-02** | Satış temsilcisi özeti: sıcak fırsatlar, bekleyen teklifler, açık siparişler, hedef, dokunulmamış fırsatlar | M | G12 | `T-AIS-02-a`<br>`T-AIS-02-b` | int<br>eval | `apps/api/test/ai-summary.int.test.ts` |
+| **AIS-03** | Çağrı temsilcisi özeti: çağrı sayısı, ortalama süre, bekleyen geri aramalar, disposition dağılımı | S | G12 | `T-AIS-03-a` | int | `apps/api/test/ai-summary.int.test.ts` (şablon; çağrı metrikleri rapor motorundan) |
+| **AIS-04** | Yönetici özeti: ekip hedefi, kişi bazlı durum, geciken onaylar, riskler, öne çıkan notlar | M | G12 | `T-AIS-04-a`<br>`T-AIS-04-b` | int<br>eval | `apps/api/test/ai-summary.int.test.ts` |
+| **AIS-05** | Admin özeti: tenant geneli durum, kullanım, anormallikler | C | G12 sonrası | `T-AIS-05-a` | int | `apps/api/test/ai-summary.int.test.ts` |
+| **AIS-06** | İstek üzerine ve zamanlanmış (kullanıcı saat diliminde, varsayılan 08:30) üretim; tek sefer | M | G12 | `T-AIS-06-a`<br>`T-AIS-06-b` | int<br>int | `apps/api/test/ai-summary.int.test.ts` |
+| **AIS-07** | Teslim kanalları: uygulama içi kart, bildirim (G6), e-posta; tercihler, "özeti kapat" | M | G12 (G13) | `T-AIS-07-a`<br>`T-AIS-07-b` | int<br>e2e | `apps/api/test/ai-summary.int.test.ts`, `apps/web/e2e/ai-summary.spec.ts` |
+| **AIS-08** | Sabit bölümler (Öncelikler, Riskler, Başarılar, Sonraki adımlar); metrikler motordan, anlatı modelden | M | G12 | `T-AIS-08-a`<br>`T-AIS-08-b` | unit<br>eval | `apps/api/test/ai-summary.int.test.ts`, `packages/ai-gateway/src/guard.test.ts` |
+| **AIS-09** | Özet yalnızca kullanıcının yetkili olduğu kayıtları içerir (segment, kapsam, alan politikası) | M | G12 | `T-AIS-09-a`<br>`T-AIS-09-b` | int<br>eval | `apps/api/test/ai-summary.int.test.ts`, `apps/api/test/ai-leak.int.test.ts` |
+| **AIS-10** | Önbellek: aynı gün/kullanıcı için yinelenen üretim engellenir; anahtar yetki durumunu içerir | M | G12 | `T-AIS-10-a`<br>`T-AIS-10-b` | int<br>int | `apps/api/test/ai-summary.int.test.ts` |
 
 ### 4.20 11.2.2-C Kullanıcı bazlı rapor
 
 | ID | Gereksinim (kısa) | Öncelik | Faz | Test ID(ler) | Test türü | Planlanan test konumu |
 |---|---|---|---|---|---|---|
-| **AIR-01** | Rapor girdileri: kullanıcı, dönem, kapsam (görev, not, satış, çağrı), segment, ayrıntı düzeyi | M | G12 | `T-AIR-01-a` | int | `apps/api/test/integration/ai/report-inputs-validation.int.test.ts` |
-| **AIR-02** | Rapor bölümleri (Özet, Tamamlananlar, Geciken, Önemli notlar, Satış, Çağrı, Riskler, AI önerileri etiketli, Kaynaklar) | M | G12 | `T-AIR-02-a`<br>`T-AIR-02-b` | unit<br>eval | `packages/ai-gateway/src/**/report-sections.test.ts`<br>`packages/ai-gateway/eval/report-sections-sourced-claims.eval.ts` |
-| **AIR-03** | Kendi raporunu herkes üretir; başkasınınkini yalnızca Yönetici (ekip, segment dahilinde) ve Admin | M | G12 | `T-AIR-03-a`<br>`T-AIR-03-b` | int<br>sec | `apps/api/test/integration/ai/report-self-vs-other-authz.int.test.ts`<br>`apps/api/test/security/ai-report-impersonation.sec.test.ts` |
-| **AIR-04** | Raporda yalnızca isteyenin yetkili olduğu kayıtlar bulunur | M | G12 | `T-AIR-04-a`<br>`T-AIR-04-b` | int<br>eval | `apps/api/test/integration/ai/report-requester-scope.int.test.ts`<br>`packages/ai-gateway/eval/report-scope-leak.eval.ts` |
-| **AIR-05** | "Özel not" işaretli notlar başkasının raporuna girmez | M | G12 | `T-AIR-05-a`<br>`T-AIR-05-b` | int<br>eval | `apps/api/test/integration/ai/report-private-notes-excluded.int.test.ts`<br>`packages/ai-gateway/eval/private-note-leak.eval.ts` |
-| **AIR-06** | Alıntı sınırı: kısa alıntı + kaynak bağlantısı; tam metin dökümü yok | S | G12 | `T-AIR-06-a`<br>`T-AIR-06-b` | unit<br>eval | `packages/ai-gateway/src/**/quote-limit.test.ts`<br>`packages/ai-gateway/eval/quote-limit.eval.ts` |
+| **AIR-01** | Rapor girdileri: kullanıcı, dönem, kapsam (görev, not, satış, çağrı), segment, ayrıntı düzeyi | M | G12 | `T-AIR-01-a` | int | `apps/api/test/ai-summary.int.test.ts` |
+| **AIR-02** | Rapor bölümleri (Özet, Tamamlananlar, Geciken, Önemli notlar, Satış, Çağrı, Riskler, AI önerileri etiketli, Kaynaklar) | M | G12 | `T-AIR-02-a`<br>`T-AIR-02-b` | unit<br>eval | `apps/api/test/ai-summary.int.test.ts` (bölüm listesi), `packages/ai-gateway/src/guard.test.ts` |
+| **AIR-03** | Kendi raporunu herkes üretir; başkasınınkini yalnızca Yönetici (ekip, segment dahilinde) ve Admin | M | G12 | `T-AIR-03-a`<br>`T-AIR-03-b` | int<br>sec | `apps/api/test/ai-summary.int.test.ts` |
+| **AIR-04** | Raporda yalnızca isteyenin yetkili olduğu kayıtlar bulunur | M | G12 | `T-AIR-04-a`<br>`T-AIR-04-b` | int<br>eval | `apps/api/test/ai-summary.int.test.ts` |
+| **AIR-05** | "Özel not" işaretli notlar başkasının raporuna girmez | M | G12 | `T-AIR-05-a`<br>`T-AIR-05-b` | int<br>eval | `apps/api/test/ai-summary.int.test.ts` |
+| **AIR-06** | Alıntı sınırı: kısa alıntı + kaynak bağlantısı; tam metin dökümü yok | S | G12 | `T-AIR-06-a`<br>`T-AIR-06-b` | unit<br>eval | `apps/api/test/ai-summary.int.test.ts` (280 karakter, maskeli) |
 | **AIR-07** | Rapor tanımı kaydedilir/zamanlanır (alıcı yetkisiyle üretilir) | S | G12 | `T-AIR-07-a` | int | `apps/api/test/integration/ai/report-saved-scheduled-recipient-scope.int.test.ts` |
 | **AIR-08** | Dışa aktarma (PDF/DOCX/MD) mevcut export politikasına bağlı; filigran ve audit | S | G12 | `T-AIR-08-a` | int | `apps/api/test/integration/ai/report-export-policy-watermark-audit.int.test.ts` |
-| **AIR-09** | Şeffaflık günlüğü: başkası hakkında rapor üretilince çalışan "Benim hakkımda üretilen raporlar" ekranında görür | M | G12 (G13) | `T-AIR-09-a`<br>`T-AIR-09-b` | int<br>e2e | `apps/api/test/integration/ai/transparency-log-entry.int.test.ts`<br>`apps/web/e2e/ai/transparency-screen.spec.ts` |
-| **AIR-10** | Çalışan raporlama politikası: Admin kişi bazlı raporu açar/kapatır, dönem ve kapsam sınırı koyar | M | G12 | `T-AIR-10-a` | int | `apps/api/test/integration/ai/employee-report-policy.int.test.ts` |
-| **AIR-11** | Rapor çıktısı sürümlenir, üretim anındaki veri kapsamıyla saklanır; parametrelerle yeniden üretilebilir | S | G12 | `T-AIR-11-a` | int | `apps/api/test/integration/ai/report-versioning-regenerate.int.test.ts` |
+| **AIR-09** | Şeffaflık günlüğü: başkası hakkında rapor üretilince çalışan "Benim hakkımda üretilen raporlar" ekranında görür | M | G12 (G13) | `T-AIR-09-a`<br>`T-AIR-09-b` | int<br>e2e | `apps/api/test/ai-summary.int.test.ts`, `apps/web/e2e/ai-summary.spec.ts` |
+| **AIR-10** | Çalışan raporlama politikası: Admin kişi bazlı raporu açar/kapatır, dönem ve kapsam sınırı koyar | M | G12 | `T-AIR-10-a` | int | `apps/api/test/ai-summary.int.test.ts` |
+| **AIR-11** | Rapor çıktısı sürümlenir, üretim anındaki veri kapsamıyla saklanır; parametrelerle yeniden üretilebilir | S | G12 | `T-AIR-11-a` | int | `apps/api/test/ai-summary.int.test.ts`, `apps/web/e2e/ai-summary.spec.ts` |
 | **AIR-12** | İki dönem ve ekip içi karşılaştırma (yalnızca Yönetici/Admin, politikaya bağlı) | C | G12 sonrası | `T-AIR-12-a` | int | `apps/api/test/integration/ai/report-comparison-policy.int.test.ts` |
 
 ### 4.21 11.2.2-D Akıllı sorgu

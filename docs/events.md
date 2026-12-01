@@ -84,7 +84,9 @@
 | `import.progress` | core | userIds (yükleyen), processed, total, finished? | içe aktarma ekranı (SSE) |
 | `report.scheduled_sent` (P11b) | reporting_advanced | scheduleId, reportId, runAt, sent, skipped (alıcı başına sonuç `report_deliveries`'te) | otomasyon, audit |
 | `export.completed` | reporting_advanced | rows, watermark | audit |
-| `ai.summary.generated` / `ai.report.generated` / `ai.fallback_used` | ai_assistant | kind, status | bildirim, ölçüm |
+| `ai.summary.generated` (P12b) | ai_assistant | summaryId, userId, day, template, aiGenerated (anlatı var mı) | ölçüm |
+| `ai.report.generated` (P12b) | ai_assistant | runId, reportId, version, subjectUserId, self | ölçüm, audit (başkası hakkındaysa audit'e de `ai.person_report` yazılır) |
+| `ai.fallback_used` | ai_assistant | kind, status | ölçüm (P12a'dan beri `ai_requests` satırı bu bilgiyi taşır; olay yayınlanmıyor) |
 | `privacy.request_completed` | core | kind (export/erase) | audit |
 
 ## Audit'e ayrıca yazılan kritik eylemler (outbox'tan bağımsız, aynı transaction)

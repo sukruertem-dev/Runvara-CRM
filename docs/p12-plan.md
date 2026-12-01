@@ -120,3 +120,62 @@
 | Kapsam dışı kayıt toplayıcı çıktısına giremiyor | `ai.int.test.ts` |
 | Model lisansı ADR'de | ADR-0025 |
 | Kill switch AI'yı anında durduruyor | `ai.int.test.ts` |
+
+# P12b — günlük özet, kişi raporu, şeffaflık (G12)
+
+Gereksinimler: AIS-01…10, AIR-01…06, AIR-09…11; 11.4 karar senaryoları (özet ve rapor). Kayıtlı ya da zamanlanmış AI raporu ve dışa aktarma (AIR-07, AIR-08) P12c'dedir.
+
+## 9. Günlük özet
+- **Şablon** kişinin rolünden seçilir (AIS-01…05):
+  - Satış: görevler, açık ve durgun fırsatlar, pipeline, hedef ilerlemesi.
+  - Çağrı temsilcisi: görevler, bugünkü çağrılar, AHT, bekleyen geri aramalar.
+  - Yönetici ve Admin: ekip ya da tenant toplamları ve uyarılı kişiler (P11c paneli, kişinin kapsamıyla), kararını bekleyen onaylar.
+  - Analist ve diğerleri: kendi görevleri.
+- **Bölümler sabit:** Öncelikler, Riskler, Başarılar, Sonraki adımlar. Metrikler motordan, anlatı modelden gelir (AIS-08). Paket P12a hattından geçer.
+- **Saklama:** `ai_summaries` (tenant, kişi, yerel gün, şablon, içerik, yetki özeti), günde tek satır.
+  - Aynı gün aynı yetkiyle tekrar istenirse saklanan döner (AIS-10). Yetki özeti değiştiyse yeniden üretilir.
+  - İstek üzerine yenileme mümkündür; AI kapıları ve hız sınırı geçerlidir.
+- **Zamanlama** (AIS-06, AIS-07): kişi ayarı `ai_assistant.summary`; tenant ya da kişi katmanında.
+  - Alanlar: `enabled`, `time` (varsayılan 08:30), `email` (özetin kendisi e-postayla da gitsin mi; varsayılan kapalı).
+  - 5 dakikalık iş, kişinin saat diliminde zamanı gelen ve o gün özeti olmayan kişiler için kuyruğa zamanlanmış iş koyar.
+  - İş kimliği kişi ve günden türetilir; böylece özet bir kez üretilir.
+  - Modül ya da AI kapalıysa iş çalışmaz.
+- **Teslim:** uygulama içi kart her zaman. Bildirim için yeni tür `ai_summary` eklenir; kanalları (uygulama içi, push, e-posta özeti) kişinin bildirim tercihinden gelir. Bildirim kayda değil özete bağlanır ve yalnızca sahibine açıktır. Özetin kendisi e-postayla da istenirse `ai_summary` şablonu iki dilde gönderilir.
+- **Bahsetmeler:** özette geçen bahsetmeler bildirim tetiklemez (AIN-04). Notlar düz metin olarak girer; bahsetme düğümü işlenmez.
+
+## 10. Kişi raporu
+- **İstek:** `POST /v1/ai/reports` `{ subjectUserId, period, scope[tasks|notes|sales|calls], detail }` (AIR-01).
+  - Dönem en çok `personReportMaxDays` gün (varsayılan 92).
+- **Yetki** (AIR-03, AI07, AI08):
+  - Kendi raporunu herkes üretir.
+  - Başkasının raporunu Admin herkes için, Yönetici yönettiği ekiplerin üyeleri için üretir.
+  - Politika `ai_user_reports_enabled`, `ai_assistant.settings.personReportsEnabled` ayarından gelir (AIR-10).
+  - Yetki dışı kişi "yok" gibi yanıtlanır (404); kişinin varlığı doğrulanmaz.
+- **Veri** isteyen kişinin yetkisiyle toplanır, konu kişiyle süzülür (AIR-04):
+  - görevler: atanan, yoksa sahip; dönemde kapanan, geciken ve bekleyen;
+  - notlar: konu kişinin dönemde yazdığı, isteyenin okuyabildiği kayıtlardaki notlar. Başkası istiyorsa özel notlar hariçtir (AIR-05). Her not en çok 280 karakter alıntılanır ve maskelenir (AIR-06).
+  - satış ve çağrı metrikleri: rapor motorundan, konu kişinin satırı. İsteyenin segmentleri geçerlidir; Yönetici B2C görmüyorsa B2C rakamı raporda yoktur.
+- **Bölümler:** Özet, Tamamlananlar, Bekleyen ve geciken, Önemli notlar, Satış, Çağrı, Riskler, Öneriler (öneri olarak etiketli). Kaynaklar paketten gelir.
+- **Kısaltma:** girdi sınırı aşılırsa kısaltılır ve bildirilir ("42 nottan 30'u").
+- **Sürümleme** (AIR-11): `ai_report_runs` parametreleri, dönemi, yetki özetini, modeli ve içeriği saklar.
+  - Aynı parametrelerle yeniden üretme yeni sürümdür.
+  - Görüntülemede kaynaklar yeniden denetlenir: artık okunamayan kayıt ve yalnızca ona dayanan madde gösterilmez.
+- **Şeffaflık** (AIR-09, AI14): başkası hakkında üretilen her rapor `ai_transparency_log`'a yazılır (kim, ne zaman, dönem, kapsam).
+  - `GET /v1/ai/about-me`: kişi kendisi hakkında üretilenleri görür, içeriği görmez.
+
+## 11. Ekranlar
+- **Ana sayfa:** "Günün Özeti" kartı. Metrik çipleri, anlatı ya da "AI anlatısı kullanılamıyor" notu, "AI tarafından üretildi" etiketi, kaynak sayısı, yenile.
+- **`/ai`:**
+  - Özet;
+  - rapor oluşturucu (kişi seçici yalnızca yetkili kişileri gösterir) ve rapor görünümü (bölümler, öneri etiketi, kaynaklar paneli, sürüm);
+  - "Benim hakkımda";
+  - özet zamanlama ayarları.
+
+## 12. Kabul (P12b)
+| Kriter | Kanıt |
+|---|---|
+| Özet ve rapordaki sayılar rapor motoruyla birebir | `ai-summary.int.test.ts` |
+| 11.4 senaryoları: başkasının özeti reddedilir; Yönetici ekibi için rapor üretir ve şeffaflık kaydı oluşur; ekip ya da segment dışı reddedilir; özel not girmez; yetkisi kaldırılan kaynak gösterilmez; bahsetme bildirim tetiklemez | `ai-summary.int.test.ts` |
+| Zamanlanmış özet kişinin saat diliminde, bir kez, doğru kapsamla | `ai-summary.int.test.ts` |
+| Model yokken her özellik fallback ile çalışır | `ai-summary.int.test.ts`, `ai-summary.spec.ts` |
+| Ekranlar | `ai-summary.spec.ts` |
