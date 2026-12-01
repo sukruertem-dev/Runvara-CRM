@@ -108,6 +108,8 @@ services:
       # AI assistant (P12a): the model server of the `ai` profile (http://ollama:11434); empty = every AI feature answers
       # with its deterministic fallback.
       AI_BASE_URL: ${AI_BASE_URL:-}
+      # How long a model answer may take (CPU models are slow; scripts/ai-demo.mjs --model on raises it).
+      AI_TIMEOUT_MS: ${AI_TIMEOUT_MS:-30000}
     ports: ["127.0.0.1:${FLEXA_API_PORT:-4000}:4000"]
     depends_on:
       migrate: { condition: service_completed_successfully }

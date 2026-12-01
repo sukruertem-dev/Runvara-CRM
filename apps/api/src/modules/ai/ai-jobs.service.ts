@@ -3,7 +3,7 @@ import type { ApiEnv } from '@flexa/config';
 import type { AiJobView, AiResult, z } from '@flexa/contracts';
 import { sql, type DbHandle } from '@flexa/db';
 import { Queue, Worker, type Job } from 'bullmq';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { Redis } from 'ioredis';
 import { buildTenantContext } from '../../common/guards';
 import { authorize } from '../../common/authorize';
@@ -25,6 +25,14 @@ const RESULT_SECONDS = 3600;
 type Data = { tenantId: string; userId: string; feature: 'day'; jobId: string } | { tenantId: string; userId: string; feature: 'summary'; jobId: string; date: string };
 /** People whose scheduled summary is looked for in one pass. */
 const DUE_BATCH = 500;
+/** P12d: the morning's summaries are spread over this window (a fixed offset per person), not all at 08:30. */
+export const SUMMARY_SPREAD_MS = 10 * 60_000;
+
+/** A person's fixed place in the spread window: the same every day, different across people. */
+export function spreadDelay(userId: string, windowMs: number): number {
+  if (windowMs <= 0) return 0;
+  return createHash('sha256').update(userId).digest().readUInt32BE(0) % windowMs;
+}
 /** `authz`: the rights fingerprint the result was computed with; a result is shown only under the same rights. */
 type Stored = { userId: string; status: 'queued' | 'running' | 'done' | 'failed'; result: z.output<typeof AiResult> | null; createdAt: string; authz?: string };
 
@@ -91,12 +99,12 @@ export class AiJobsService implements OnModuleInit, OnModuleDestroy {
 
   /** Every five minutes (catalogue `ai.summary.daily`): queues the scheduled summaries that are due. The job id is the
    *  person and their local day, so a summary waiting or running is not queued twice; the delivery claims its row. */
-  async scheduleDue(): Promise<number> {
+  async scheduleDue(spreadMs = SUMMARY_SPREAD_MS): Promise<number> {
     const due = await this.db.withAnonymous(async (tx) => (await tx.execute<{ tenant_id: string; user_id: string; day: string }>(sql`
       SELECT tenant_id, user_id, to_char(day, 'YYYY-MM-DD') AS day FROM app.ai_summaries_due(${DUE_BATCH})`)).rows);
     for (const d of due) {
       const jobId = `summary-${d.tenant_id}-${d.user_id}-${d.day}`;
-      await this.queue.add('summary', { tenantId: d.tenant_id, userId: d.user_id, feature: 'summary', jobId, date: d.day }, { jobId, priority: 10 });
+      await this.queue.add('summary', { tenantId: d.tenant_id, userId: d.user_id, feature: 'summary', jobId, date: d.day }, { jobId, priority: 10, delay: spreadDelay(d.user_id, spreadMs) });
     }
     return due.length;
   }

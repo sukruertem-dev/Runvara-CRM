@@ -6,7 +6,8 @@ import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import type { Mailer } from '../infra/tokens';
 
 const SLUG = process.env.SEED_TENANT_SLUG ?? 'flexa-demo';
-const DOMAIN = 'demo.flexa.test';
+/** The default workspace's addresses; another slug gets its own sub-domain (two demos side by side). */
+const domainOf = (slug: string): string => (slug === SLUG ? 'demo.flexa.test' : `${slug}.demo.flexa.test`);
 
 /** Keeps mails in memory: the seed reads verification and invitation links from it instead of sending them. */
 export class MemoryMailer implements Mailer {
@@ -35,17 +36,20 @@ export interface SeedResult {
   created: boolean;
   slug: string;
   emails: string[];
+  /** With `ai` (P12d demo): what the assistant produced, one line each (narrative or the fallback's reason). */
+  ai?: string[];
 }
 
 /** Seeds the demo workspace through `app`, whose outgoing mail lands in `mailer`. Idempotent per slug. */
-export async function seedDemo(app: NestFastifyApplication, mailer: Mailbox, password: string, slug = SLUG): Promise<SeedResult> {
+export async function seedDemo(app: NestFastifyApplication, mailer: Mailbox, password: string, slug = SLUG, opts: { ai?: boolean } = {}): Promise<SeedResult> {
   const fastify = app.getHttpAdapter().getInstance();
   const SLUG_ = slug;
+  const DOMAIN = domainOf(slug);
 
   const session = () => {
     let token: string | null = null;
-    return async (method: 'GET' | 'POST' | 'PUT', url: string, body?: Json): Promise<Json> => {
-      const r = await fastify.inject({ method, url, headers: token ? { authorization: `Bearer ${token}` } : {}, ...(body ? { payload: body } : {}) });
+    return async (method: 'GET' | 'POST' | 'PUT', url: string, body?: Json, extra: Record<string, string> = {}): Promise<Json> => {
+      const r = await fastify.inject({ method, url, headers: { ...extra, ...(token ? { authorization: `Bearer ${token}` } : {}) }, ...(body ? { payload: body } : {}) });
       const parsed = r.body ? (JSON.parse(r.body) as Json) : {};
       if (typeof parsed.accessToken === 'string') token = parsed.accessToken;
       if (r.statusCode >= 400) throw new Error(`${method} ${url} → ${r.statusCode} ${r.body}`);
@@ -122,7 +126,9 @@ export async function seedDemo(app: NestFastifyApplication, mailer: Mailbox, pas
     // Team, product catalogue and prices: a general list, a B2B list and one customer agreement.
     const mert = users.get('mert');
     if (!mert) throw new Error('seed users missing');
-    const team = await admin('POST', '/v1/teams', { name: 'Kurumsal Satış' });
+    // The sales team of the base seed when it is there, else a new one.
+  const teams = await admin('GET', '/v1/teams');
+  const team = (teams.data as { id: string; name: string }[] | undefined)?.find((x) => x.name === 'Kurumsal Satış') ?? await admin('POST', '/v1/teams', { name: 'Kurumsal Satış' });
     await admin('PUT', `/v1/teams/${String(team.id)}/members/${mert.id}`, { role: 'manager' });
     for (const rep of [can, zeynep]) await admin('PUT', `/v1/teams/${String(team.id)}/members/${rep.id}`, { role: 'member' });
     const tax = await admin('POST', '/v1/tax-rates', { name: 'KDV %20', rate: '20' });
@@ -180,6 +186,48 @@ export async function seedDemo(app: NestFastifyApplication, mailer: Mailbox, pas
     }
     await admin('POST', '/v1/cases', { subject: 'Siparişim gecikti', channel: 'phone', segment: 'b2c', priority: 3 });
 
-    return { created: true, slug: SLUG_, emails: [adminEmail, ...people.map((p) => `${p.key}@${DOMAIN}`)] };
+    const ai = opts.ai ? await seedAi(admin, users) : undefined;
+    return { created: true, slug: SLUG_, emails: [adminEmail, ...people.map((p) => `${p.key}@${DOMAIN}`)], ...(ai ? { ai } : {}) };
   }
+}
+
+type Call = (method: 'GET' | 'POST' | 'PUT', url: string, body?: Json, extra?: Record<string, string>) => Promise<Json>;
+
+/** The AI demo (P12d, docs/ai/demo.md): the assistant on for the workspace, a team for Mert, a glossary, and one of each
+ *  answer — two daily summaries, a manager's report on Can, a question and a record summary. With a model server
+ *  (AI_BASE_URL) they carry a narrative; without one each says why not, with the engine's figures (the fallback demo). */
+async function seedAi(admin: Call, users: Map<string, { id: string; call: Call }>): Promise<string[]> {
+  const mert = users.get('mert');
+  const can = users.get('can');
+  if (!mert || !can) throw new Error('seed users missing');
+  for (const m of ['sales_b2b', 'reporting_advanced', 'ai_assistant']) await admin('POST', `/v1/modules/${m}/enable`);
+  // Mert's team ("Kurumsal Satış", Can and Zeynep) comes from the base seed.
+  const cur = await admin('GET', '/v1/config/ai_assistant.settings?scope=tenant');
+  await admin('PUT', '/v1/config/ai_assistant.settings?scope=tenant', { value: { ...(cur.effective as Json), enabled: true } }, { 'if-match': String((cur.version as number | undefined) ?? 0) });
+  await admin('PUT', '/v1/ai/glossary', { entries: [
+    { term: 'Teklif aşaması', meaning: 'Müşteriye fiyat sunulan pipeline aşaması' },
+    { term: 'Kurumsal', meaning: 'B2B segmenti' },
+  ] });
+  const line = (what: string, r: Json): string => {
+    const result = (r.result ?? r) as { narrative: unknown; fallback: string | null };
+    return `${what}: ${result.narrative ? 'AI anlatısı üretildi' : `anlatı yok (${String(result.fallback)}), rakamlar rapor motorundan`}`;
+  };
+  const out: string[] = [];
+  const attempt = async (what: string, run: () => Promise<Json>) => {
+    try {
+      out.push(line(what, await run()));
+    } catch (e) {
+      out.push(`${what}: ${(e as Error).message.slice(0, 160)}`);
+    }
+  };
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul' }).format(new Date());
+  const weekAgo = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul' }).format(new Date(Date.now() - 6 * 86_400_000));
+  await attempt('Can günün özeti', () => can.call('POST', '/v1/ai/summary', {}));
+  await attempt('Mert ekip özeti', () => mert.call('POST', '/v1/ai/summary', {}));
+  await attempt('Mert → Can haftalık rapor', () => mert.call('POST', '/v1/ai/reports', { subjectUserId: can.id, from: weekAgo, until: today, scope: ['tasks', 'notes', 'sales'] }));
+  await attempt('Can soru: açık fırsatlarım', async () => (await can.call('POST', '/v1/ai/query', { question: 'Açık fırsatlarım hangileri?' })));
+  const tasks = await can.call('GET', '/v1/tasks?limit=1');
+  const first = (tasks.data as { id: string }[] | undefined)?.[0];
+  if (first) await attempt('Can kayıt özeti', () => can.call('POST', `/v1/ai/records/task/${first.id}/summary`));
+  return out;
 }

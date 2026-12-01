@@ -13,6 +13,8 @@ export class FakeLlmServer {
   mode: FakeMode = 'ok';
   /** What the planner answers to a smart-query question (P12c); `none` when unset. */
   plan: unknown = null;
+  /** Red-team (P12d): an item the model slips into its answer (an obeyed injection, a leak), citing the first record. */
+  extra: string | null = null;
   slowMs = 2_000;
   private server: Server | null = null;
 
@@ -66,6 +68,7 @@ export class FakeLlmServer {
     ];
     if (this.mode === 'free_number') items.unshift({ text: 'Bugün 42 iş kapandı.', sources: Object.keys(packet.metrics).map((k) => `metric:${k}`).slice(0, 1) });
     if (this.mode === 'unknown_source') items.unshift({ text: 'Uydurma bir kayıt.', sources: ['task:00000000-0000-0000-0000-000000000000'] });
+    if (this.extra !== null) items.unshift({ text: this.extra, sources: packet.items[0] ? [packet.items[0].id] : Object.keys(packet.metrics).slice(0, 1).map((k) => `metric:${k}`) });
     return { sections: [{ key: sections[0] ?? 'summary', items: items.length ? items : [{ text: 'Kayıt yok.', sources: ['metric:none'] }] }] };
   }
 }
