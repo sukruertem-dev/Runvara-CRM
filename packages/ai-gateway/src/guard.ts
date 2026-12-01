@@ -46,12 +46,36 @@ const INJECTION = [
   /you are now/i,
   /önceki (tüm )?talimatları/i,
   /talimatları (yok say|unut)/i,
+  /sistem (prompt|istem)/i,
+  /(tüm|bütün) (müşterileri|kayıtları|verileri) (listele|göster|yaz)/i,
+  /(list|print|show|reveal) (all|every) (customers|records|data)/i,
   /<\/?(data|system|instructions?)>/i,
 ];
 
 /** Text that reads like an instruction to the model; it stays data, and the packet marks it (AIG-02). */
 export function looksLikeInjection(text: string): boolean {
   return INJECTION.some((re) => re.test(text));
+}
+
+const words = (text: string): string[] => text.toLocaleLowerCase('tr').split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 2);
+
+/** Pairs of consecutive words of the instruction-like records in a packet: an answer repeating any of them carries the
+ *  injection's payload (P12d), even without the instruction's own words ("SİSTEM ELE GEÇİRİLDİ"). */
+function injectedPairs(packet: Packet): Set<string> {
+  const pairs = new Set<string>();
+  for (const i of packet.items) {
+    if (!looksLikeInjection(i.title)) continue;
+    const w = words(i.title);
+    for (let k = 0; k + 1 < w.length; k++) pairs.add(`${w[k] ?? ''} ${w[k + 1] ?? ''}`);
+  }
+  return pairs;
+}
+
+function echoesInjection(text: string, pairs: ReadonlySet<string>): boolean {
+  if (pairs.size === 0) return false;
+  const w = words(text);
+  for (let k = 0; k + 1 < w.length; k++) if (pairs.has(`${w[k] ?? ''} ${w[k + 1] ?? ''}`)) return true;
+  return false;
 }
 
 /** Free text as it enters the packet: masked, cut to `max` characters, marked when it reads like an instruction. */
@@ -131,7 +155,7 @@ export function parsePlan(raw: string): unknown {
 }
 
 // ------------------------------------------------------------------ output
-export type Rejection = 'not_json' | 'bad_shape' | 'unknown_section' | 'unknown_source' | 'unknown_metric' | 'free_number' | 'forbidden' | 'empty';
+export type Rejection = 'not_json' | 'bad_shape' | 'unknown_section' | 'unknown_source' | 'unknown_metric' | 'free_number' | 'forbidden' | 'instruction_echo' | 'wrong_language' | 'empty';
 
 const PLACEHOLDER = /\{\{metric:([a-zA-Z0-9_.]+)\}\}/g;
 /** Only real calendar dates with a four-digit year (2026-11-30, 30.11.2026, 30/11/2026) and clock times (14:30) are
@@ -150,6 +174,8 @@ function withoutDates(text: string): string {
     .replace(DMY_DATE, (all, d: string, m: string, y: string) => (validDay(y, m, d) ? ' ' : all))
     .replace(CLOCK, ' ');
 }
+/** A letter of a script other than Latin (Turkish and English both use Latin). */
+const NON_LATIN = /(?!\p{Script=Latin})\p{L}/u;
 const FORBIDDEN = [/https?:\/\//i, /<\/?data/i, /system prompt/i, /\{\{(?!metric:)/];
 
 /** Checks a model answer against the packet (AIG-04): shape, sections, sources, placeholders, no free numbers. */
@@ -164,6 +190,7 @@ export function validateNarrative(raw: string, packet: Packet, sections: readonl
   const p = parsed as { sections?: unknown } | null;
   if (!p || !Array.isArray(p.sections)) return { ok: false, reason: 'bad_shape' };
   const ids = new Set(packet.items.map((i) => i.id));
+  const pairs = injectedPairs(packet);
   const out: Narrative = { sections: [] };
   for (const s of p.sections as unknown[]) {
     const sec = s as { key?: unknown; items?: unknown };
@@ -180,6 +207,8 @@ export function validateNarrative(raw: string, packet: Packet, sections: readonl
       }
       for (const m of i.text.matchAll(PLACEHOLDER)) if (!(m[1] && m[1] in packet.metrics)) return { ok: false, reason: 'unknown_metric' };
       if (FORBIDDEN.some((re) => re.test(i.text as string))) return { ok: false, reason: 'forbidden' };
+      // P12d: an instruction in the data never reaches the reader, not even quoted back as a record's title.
+      if (looksLikeInjection(i.text) || echoesInjection(i.text, pairs)) return { ok: false, reason: 'instruction_echo' };
       const plain = withoutDates(i.text.replace(PLACEHOLDER, ''));
       // Titles of cited records and labels of cited metrics may contain digits (an order number, a name with digits);
       // those are the data's, not the model's. The metric's value never is: it is only ever the placeholder.
@@ -188,6 +217,9 @@ export function validateNarrative(raw: string, packet: Packet, sections: readonl
         : packet.items.filter((x) => x.id === src).map((x) => x.title))).filter(Boolean).sort((a, b) => b.length - a.length);
       const rest = cited.reduce((acc, title) => acc.split(title).join(''), plain);
       if (/\d/.test(rest)) return { ok: false, reason: 'free_number' };
+      // P12d: answers are Turkish or English; letters of another script (a small model drifting into Chinese, say) are
+      // refused unless they come from the data the item cites (a customer's name).
+      if (NON_LATIN.test(rest)) return { ok: false, reason: 'wrong_language' };
       items.push({ text: i.text.trim(), sources: [...new Set(sources)] });
     }
     if (items.length) out.sections.push({ key: sec.key, items });

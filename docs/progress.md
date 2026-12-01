@@ -1,5 +1,39 @@
 # İlerleme
 
+## P12d — G13: eval kapısı, red-team, yük, yönetim ekranı, belgeler, demo · 2026-12-01 · ✅ (CI PR'da çalışacak)
+
+> `docs/p12-plan.md` §18–24. P12'nin son adımı; P12 (AI asistanı) tamamlandı.
+
+### Yapılanlar
+- **Çıktı denetimi** (B177): talimat yankısı ve yabancı yazı reddedilir. Hat kapısının bulduğu açık kapandı: model, enjekte edilen yükü talimat kelimesi olmadan yazdığında yanıt geçiyordu.
+- **Eval kapısı** (B178):
+  - CI'da deterministik hat kapısı: altın ve red-team senaryoları, sekiz düşmanca model davranışı, ölçütler kullanıcıya ulaşan çıktı üzerinden;
+  - `pnpm check`'te gerçek modelin son ölçümü;
+  - `ai-eval.mjs --gate`.
+- **Red-team:** API düzeyinde enjeksiyon, yetki atlatma, tenant atlama, maliyet ve sızıntı yüzeyi; rapor `docs/ai/red-team.md`.
+- **Sabah yükü:** özetler 10 dakikaya yayılır; yük testi ve `docs/ai/load.md` (B179).
+- **Admin AI yönetimi** (`/settings/ai`):
+  - durum ve kill switch;
+  - ayarlar ve kişi raporu politikası;
+  - terim sözlüğü;
+  - kullanım kaydı ve geri bildirim.
+- **Erişilebilirlik:** AI yanıtları canlı bölgede duyurulur; soru akışı klavyeyle tamamlanır.
+- **Belgeler** (`docs/ai/`):
+  - Admin, Yönetici ve kullanıcı kılavuzları;
+  - mimari;
+  - model değiştirme runbook'u;
+  - olay müdahalesi;
+  - hukuk listesi ve çalışan bilgilendirme şablonu;
+  - eval, red-team, yük ve demo.
+- **Demo:** `pnpm demo:ai -- --model on|off` (B181).
+
+### Testler
+- Birim: `eval-gate.test.ts` (hat kapısı); maskeleme, metrik etiketi ve yankı kuralları.
+- API entegrasyon:
+  - `ai-redteam.int.test.ts` (6 test, demo dahil);
+  - `ai-load.int.test.ts` (sabah yükü).
+- E2E, `ai-admin.spec.ts`: yönetim ekranı, kill switch, klavyeyle soru; erişilebilirlik taraması.
+
 ## P12c — G12: akıllı sorgu, not özeti, kayıtlı AI raporu, geri bildirim, KVKK · 2026-12-01 · ✅ (CI PR'da çalışacak)
 
 > `docs/p12-plan.md` §13–17. P12'nin üçüncü adımı; sırada P12d (arayüz tamamlama, eval eşikleri CI kapısı, red-team, yük testi, belgeler).

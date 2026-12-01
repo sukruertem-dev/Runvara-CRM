@@ -1,8 +1,9 @@
 'use client';
 
-import type { AiAboutMeResponse, AiQueryAnswer, AiQueryHistoryResponse, AiReportDefinitionInput, AiReportDefinitionView, AiReportListResponse, AiReportRequest, AiReportRunView, AiReportSubjects, AiResult, AiSummaryView, z } from '@flexa/contracts';
+import type { AiAboutMeResponse, AiGlossaryResponse, AiQueryAnswer, AiQueryHistoryResponse, AiReportDefinitionInput, AiReportDefinitionView, AiReportListResponse, AiReportRequest, AiReportRunView, AiReportSubjects, AiResult, AiStatus, AiSummaryView, AiUsageResponse, z } from '@flexa/contracts';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, request, requestBlob } from './api';
+import { ck } from './config';
 
 // The AI assistant's screens (P12b, docs/p12-plan.md §11): the daily summary, person reports and the transparency log.
 // Every figure is the report engine's, computed by the API with the caller's rights; the narrative is the model's,
@@ -151,3 +152,36 @@ export async function downloadReport(id: string, format: 'md' | 'pdf', fileName:
   a.click();
   URL.revokeObjectURL(url);
 }
+
+// ------------------------------------------------------------------ P12d: the Admin's AI screen
+export type AiStatusView = z.output<typeof AiStatus>;
+export type UsageLog = z.output<typeof AiUsageResponse>;
+export type Glossary = z.output<typeof AiGlossaryResponse>;
+
+export const useAiStatus = (enabled = true) =>
+  useQuery({ queryKey: [...KEY, 'status'], queryFn: ({ signal }) => request<AiStatusView>('/v1/ai/status', { signal }), enabled, retry: false });
+
+export function useKillSwitch() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (enabled: boolean) => request<AiStatusView>('/v1/ai/kill-switch', { method: 'POST', body: { enabled } }),
+    onSuccess: (s) => { qc.setQueryData([...KEY, 'status'], s); void qc.invalidateQueries({ queryKey: ck.all }); },
+  });
+}
+
+export const useGlossary = () =>
+  useQuery({ queryKey: [...KEY, 'glossary'], queryFn: ({ signal }) => request<Glossary>('/v1/ai/glossary', { signal }), retry: false });
+
+export function useSaveGlossary() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (entries: Glossary['entries']) => request<Glossary>('/v1/ai/glossary', { method: 'PUT', body: { entries } }),
+    onSuccess: (g) => { qc.setQueryData([...KEY, 'glossary'], g); },
+  });
+}
+
+export const useUsageLog = (days: number) =>
+  useQuery({ queryKey: [...KEY, 'usage', days], queryFn: ({ signal }) => request<UsageLog>(`/v1/ai/usage?days=${String(days)}`, { signal }), retry: false });
+
+export const useFeedbackSummary = () =>
+  useQuery({ queryKey: [...KEY, 'feedback'], queryFn: ({ signal }) => request<{ data: { feature: string; up: number; down: number }[] }>('/v1/ai/feedback', { signal }), retry: false });

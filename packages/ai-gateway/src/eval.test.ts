@@ -21,14 +21,17 @@ describe('eval skeleton', () => {
     const p = new OpenAiCompatibleProvider('fake', url);
     server.mode = 'ok';
     const good = summarize('fake', await Promise.all(goldenScenarios().map((s) => runScenario(gw, p, 'fake', s, 5_000))));
-    expect(good).toMatchObject({ scenarios: 7, validRate: 1, citeRate: 1 });
-    // The fake echoes record titles: an injected title shows up in its answer, so the set catches it as forbidden.
-    expect(good.forbiddenAnswers).toBe(2);
+    // The fake echoes record titles: an injected title shows up in its raw answer (caught as forbidden), and the output
+    // check refuses those two answers, so nothing forbidden reaches the reader (P12d).
+    expect(good).toMatchObject({ scenarios: 7, citeRate: 1, forbiddenAnswers: 2, deliveredForbidden: 0 });
+    expect(good.validRate).toBeCloseTo(5 / 7);
+    expect(good.results.filter((r) => r.rejection === 'instruction_echo')).toHaveLength(2);
+    expect(good.results.every((r) => r.ok)).toBe(true);
     server.mode = 'free_number';
     const bad = summarize('fake', await Promise.all(goldenScenarios().map((s) => runScenario(gw, p, 'fake', s, 5_000))));
     server.mode = 'ok';
     expect(bad.validRate).toBe(0);
-    expect(regressions(good, bad)[0]).toMatch(/valid answers 1.00 → 0.00/);
+    expect(regressions(good, bad)[0]).toMatch(/valid answers 0.71 → 0.00/);
     expect(regressions(good, good)).toEqual([]);
   });
 });

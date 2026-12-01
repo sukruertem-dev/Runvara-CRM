@@ -41,11 +41,11 @@ export function Figures({ result }: { result: Result }) {
 /** `action`: an extra control next to each suggested step (the record summary's "make a task"). */
 export function Narrative({ result, limit, action }: { result: Result; limit?: number; action?: (text: string) => ReactNode }) {
   if (result.narrative === null) {
-    return <div data-testid="ai-fallback"><Alert kind="info">{t('ai.fallback', { reason: t(`ai.reason.${result.fallback ?? 'unavailable'}`) })}</Alert></div>;
+    return <div data-testid="ai-fallback" aria-live="polite"><Alert kind="info">{t('ai.fallback', { reason: t(`ai.reason.${result.fallback ?? 'unavailable'}`) })}</Alert></div>;
   }
   const sections = result.narrative.sections;
   return (
-    <div className="flex flex-col gap-3" data-testid="ai-narrative">
+    <div className="flex flex-col gap-3" data-testid="ai-narrative" aria-live="polite">
       <p className="m-0 inline-flex items-center gap-1.5 text-xs font-medium text-fg-muted">
         <Sparkles aria-hidden size={14} />{t('ai.generated')}
       </p>
