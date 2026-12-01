@@ -1,0 +1,80 @@
+# P13 — Sertleştirme ve teslim (F8 + G10) · uygulama planı
+
+> 2026-12-01. Kaynak: prompt Faz 8 ve Faz G10. Kullanıcı kararıyla dört adım:
+> - **P13a:** güvenlik ve penetrasyon.
+> - **P13b:** performans ve yük.
+> - **P13c:** dayanıklılık ve operasyon.
+> - **P13d:** belgeler ve sürüm.
+
+# P13a — Güvenlik ve penetrasyon
+
+Gereksinimler:
+- G10: tenant penetrasyonu, yetki penetrasyonu, sızıntı yüzeyi, matris tabanlı test, şifreleme ve sır yönetimi;
+- Faz 8 güvenlik denetimi: OWASP Top 10, bağımlılık ve sır taraması, IDOR, SSRF, XSS, CSRF, hız sınırı ve kaba kuvvet.
+
+## 1. Envanter (mevcut kanıt)
+P13a, mevcut kanıtın üstüne kurulur; eksikleri kapatır ve hepsini tek raporda toplar (`docs/security/pentest-report.md`):
+- **Sızıntı ve yetki:**
+  - tenant sızıntı paketi (`leaks.int.test.ts`);
+  - matris testleri (`authz.int.test.ts`, `check-permission-matrix.mjs`);
+  - AI sızıntısı ve red-team.
+- **Kimlik ve oturum:** SSRF ve egress; CSRF ve oturum (`auth.int.test.ts`); güvenlik politikası.
+- **Kanallar:** telefoni imzası; Data Servisi.
+
+## 2. Rota taramalı IDOR testi (tenant)
+- **Kaynak:** `@flexa/contracts` uç nokta kataloğundaki yol parametreli her rota.
+- **Yöntem:** B tenant'ının kullanıcısı, A tenant'ının gerçek kimlikleriyle her rotayı çağırır. Kimlik havuzu: görev, firma, kişi, aday, fırsat, talep, not, ekip, rapor, AI raporu, soru, iş, dosya.
+- **Beklenen:**
+  - hiçbir yanıt 2xx değildir;
+  - hiçbir gövde A'nın işaret metnini taşımaz.
+- **Kapsam:** katalog büyüdükçe kapsam da kendiliğinden büyür.
+- **Sahte tenant kimliği:** başlıkta ya da gövdede verilen `tenantId` yok sayılır; telefoni olayında sahte DID ya da imza reddedilir.
+
+## 3. Yetki penetrasyonu
+- **Ayrıcalık yükseltme:**
+  - Yönetici kendine ya da başkasına Admin rolü veremez;
+  - Admin daveti gönderemez;
+  - modül, rol, alan politikası ve yapılandırma yazamaz.
+- **Yönetim rotaları:** temsilci ve analist her birinde 403 alır; tarama katalogdan yapılır.
+- **Eski token ve oturum:**
+  - iptal edilen oturumun yenileme token'ı reddedilir;
+  - rolü düşürülen kişinin erişim token'ı yetki sürümüyle geçersizleşir;
+  - askıya alınan üyenin token'ı reddedilir.
+- **Segment sızıntısı:**
+  - yalnız B2B kişi B2C kayıtları listede, aramada, sayımda ve raporda görmez;
+  - `X-Segment` başlığı kişinin segmentlerini genişletemez.
+
+## 4. Sızıntı yüzeyi ve web güvenliği
+- **Hata gövdeleri:** yığın izi, SQL ve iç yol taşımaz (500 dahil).
+- **Güvenlik başlıkları:** API ve web yanıtlarında CSP, `frame-ancestors`, `nosniff`, HSTS (üretim) ve referrer politikası bulunur.
+- **XSS:** zengin metin ve not gövdesindeki `<script>` ile olay öznitelikleri arındırılır.
+- **Kaba kuvvet:** girişte hız sınırı ve kilitlenme; bilinmeyen ve bilinen e-postada aynı yanıt.
+
+## 5. Bağımlılık ve sır taraması
+- **Bağımlılık:** `pnpm audit --prod --audit-level=high` CI'da. Yüksek ya da kritik açık birleştirmeyi engeller; düzeltmesi olmayan açık gerekçesiyle `docs/security/audit-exceptions.json`'a yazılır.
+- **Sır:** `scripts/check-secrets.mjs` (`pnpm check`) izlenen dosyalarda özel anahtar, bulut ve GitHub token'ı, sabit parola kalıbı arar. Test sabitleri izinli listededir.
+
+## 6. Şifreleme ve anahtar döndürme
+- **Mevcut:**
+  - kiracı başına DEK, platform KEK ile sarılı (ADR-0003 §7);
+  - kullanıcı sırları (TOTP) KEK'ten türetilen amaç anahtarıyla şifreli;
+  - telefoni, webhook ve SSO sırları kiracı DEK'iyle şifreli.
+- **KEK döndürme (yeni):**
+  - `FLEXA_MASTER_KEY_PREVIOUS` ile API eski ve yeni anahtarla okur;
+  - `node dist/cli.js rotate-master-key` (sahip bağlantısı) bütün DEK'leri yeni KEK ile yeniden sarar ve TOTP sırlarını yeniden şifreler;
+  - sonra eski anahtar kaldırılır.
+  - Kesintisizdir; runbook `docs/security/key-rotation.md`.
+- **Kiracı DEK döndürme:** sırlar kendi DEK sürümünü taşır. Webhook, SSO ve telefoni sırlarının yeni sürüme taşınması P13c'de ele alınır (varsayım).
+
+## 7. Raporlar
+- `docs/security/pentest-report.md`: senaryolar, sonuçlar, bulgular.
+- `docs/security/owasp-checklist.md`: OWASP Top 10, kontrol ve kanıt.
+- `docs/security/compliance-checklist.md`: KVKK ve GDPR, rıza, çağrı kaydı saklama ve anons, arama izni; hukuk danışmanı listesi.
+
+## 8. Kabul (P13a)
+| Kriter | Kanıt |
+|---|---|
+| Açık kritik ya da yüksek bulgu yok | `pentest-report.md`, `pnpm audit` |
+| Tenant, segment ve kapsam sızıntı testleri sıfır sızıntıyla geçiyor | `pentest-tenant.int.test.ts`, `pentest-authz.int.test.ts`, `leaks.int.test.ts` |
+| Bağımlılık ve sır taraması CI'da | `ci.yml`, `check-secrets.mjs` |
+| KEK döndürme kesintisiz ve testli | `rotate-master-key` testi, `key-rotation.md` |
