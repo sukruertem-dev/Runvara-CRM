@@ -14,7 +14,7 @@
     "test:int": "turbo run test:int --concurrency=1",
     "e2e": "pnpm --filter @flexa/web e2e",
     "demo:ai": "node scripts/ai-demo.mjs",
-    "check": "node scripts/contrast-report.mjs && node scripts/check-permission-matrix.mjs && node scripts/check-module-catalog.mjs && node scripts/check-dataservice-contract.mjs && node scripts/check-ai-eval.mjs",
+    "check": "node scripts/contrast-report.mjs && node scripts/check-permission-matrix.mjs && node scripts/check-module-catalog.mjs && node scripts/check-dataservice-contract.mjs && node scripts/check-ai-eval.mjs && node scripts/check-secrets.mjs",
     "db:migrate": "pnpm --filter @flexa/db migrate",
     "db:seed": "pnpm --filter @flexa/db seed",
     "format": "prettier --write .",
@@ -48,6 +48,10 @@
     ]
   },
   "pnpm": {
+    "overrides": {
+      "fast-xml-parser@<4.5.7": "4.5.7",
+      "postcss@<8.5.23": "8.5.34"
+    },
     "onlyBuiltDependencies": [
       "@swc/core",
       "esbuild",

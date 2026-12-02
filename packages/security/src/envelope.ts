@@ -30,12 +30,20 @@ export function decrypt(key: Buffer, blob: Buffer, aad: string): Buffer {
   return Buffer.concat([decipher.update(blob.subarray(1 + IV_LEN + TAG_LEN)), decipher.final()]);
 }
 
+/** The platform key (KEK). During a rotation (P13a, docs/security/key-rotation.md) the previous key is given too: what
+ *  it wrapped or encrypted is still read, everything new is written with the current key, and `rotate-master-key`
+ *  rewraps the stored keys so the previous one can be dropped. */
+const derive = (kek: Buffer, purpose: string): Buffer => Buffer.from(hkdfSync('sha256', kek, Buffer.alloc(0), `flexa/${purpose}`, 32));
+
 export class KeyRing {
   private readonly kek: Buffer;
+  private readonly previous: Buffer | null;
 
-  constructor(masterKeyBase64: string) {
+  constructor(masterKeyBase64: string, previousMasterKeyBase64?: string | null) {
     this.kek = Buffer.from(masterKeyBase64, 'base64');
     assertKey(this.kek, 'FLEXA_MASTER_KEY');
+    this.previous = previousMasterKeyBase64 ? Buffer.from(previousMasterKeyBase64, 'base64') : null;
+    if (this.previous) assertKey(this.previous, 'FLEXA_MASTER_KEY_PREVIOUS');
   }
 
   /** A fresh tenant DEK and its wrapped form (store only the wrapped form). */
@@ -45,11 +53,30 @@ export class KeyRing {
   }
 
   unwrapTenantKey(tenantId: string, wrapped: Buffer): Buffer {
-    return decrypt(this.kek, wrapped, `tenant-dek:${tenantId}`);
+    return this.withEither((kek) => decrypt(kek, wrapped, `tenant-dek:${tenantId}`));
   }
 
-  /** Purpose-bound platform key for secrets that belong to no tenant (e.g. a user's TOTP secret). */
+  /** A tenant key wrapped with the current KEK (the rotation rewraps with it). */
+  wrapTenantKey(tenantId: string, dek: Buffer): Buffer {
+    return encrypt(this.kek, dek, `tenant-dek:${tenantId}`);
+  }
+
+  /** Purpose-bound platform key for secrets that belong to no tenant (e.g. a user's TOTP secret). New data only. */
   platformKey(purpose: string): Buffer {
-    return Buffer.from(hkdfSync('sha256', this.kek, Buffer.alloc(0), `flexa/${purpose}`, 32));
+    return derive(this.kek, purpose);
+  }
+
+  /** Reads a platform-key secret written under the current key or, during a rotation, the previous one. */
+  decryptPlatform(purpose: string, blob: Buffer, aad: string): Buffer {
+    return this.withEither((kek) => decrypt(derive(kek, purpose), blob, aad));
+  }
+
+  private withEither<T>(read: (kek: Buffer) => T): T {
+    try {
+      return read(this.kek);
+    } catch (e) {
+      if (!this.previous) throw e;
+      return read(this.previous);
+    }
   }
 }

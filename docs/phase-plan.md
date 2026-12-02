@@ -23,8 +23,8 @@
 | **P9** ✅ (P9a–P9c: G4; P9d–P9f: G5) | G4, sonra G5 (Q5: önce B2B) | B2B (teklif, sözleşme, forecast) / B2C (sipariş, rıza, iade, kampanya, RFM) + ekranları | Altı adım: `docs/p9-plan.md` |
 | **P10** ✅ (P10a, P10b, P10c) | G7 | Telefoni ağ geçidi, simülatör, adaptörler, ekran açma, çağrı kaydı, Data Servisi + ekranları | Çağrı merkezi önceliklendirilirse P9'dan önce |
 | **P11** ✅ (P11a, P11b, P11c, P11d) | F7 + G8 | Raporlama, FTS arama, içe/dışa aktarma, i18n tamamlama, Yönetici cockpit, wallboard, dialer, QA | Veri biriktiren modüller hazır |
-| **P12** | G11 → G12 → G13 | AI altyapısı (model araştırması + ADR), özet/rapor/sorgu, arayüz + eval/red-team | Kaynağın ön koşulları (G1, G2, G6, G8) sağlanmış olur |
-| **P13** | F8 + G10 | Sertleştirme: penetrasyon, yük, kaos, dokümantasyon, demo, sürüm | Son kanıt |
+| **P12** ✅ (P12a–P12d) | G11 → G12 → G13 | AI altyapısı (model araştırması + ADR), özet/rapor/sorgu, arayüz + eval/red-team | Kaynağın ön koşulları (G1, G2, G6, G8) sağlanmış olur |
+| **P13** (P13a–P13d) | F8 + G10 | Sertleştirme: penetrasyon, yük, kaos, dokümantasyon, demo, sürüm | Son kanıt · dört adım: `docs/p13-plan.md` |
 
 ## Bağımlılık grafiği
 

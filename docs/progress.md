@@ -1,5 +1,38 @@
 # İlerleme
 
+## P13a — F8 + G10: güvenlik ve penetrasyon · 2026-12-01 · ✅ (CI PR'da çalışacak)
+
+> `docs/p13-plan.md` (P13a). P13'ün ilk adımı; sırada P13b (performans ve yük).
+
+### Yapılanlar
+- **Tenant penetrasyonu:** katalogdaki yol parametreli her tenant rotası, B tenant'ının Admin'iyle ve A'nın gerçek kimlikleriyle çağrılır. Başarılı istek yok, sızıntı yok (B184). Başlıkta ya da gövdede tenant kimliği yok sayılır.
+- **Yetki penetrasyonu:**
+  - ayrıcalık yükseltme denemeleri (Yönetici, temsilci, analist);
+  - rolü düşürülen ya da silinen kişinin eski token'ı;
+  - segment başlığıyla genişletme;
+  - hata gövdeleri;
+  - güvenlik başlıkları.
+- **Bağımlılıklar:** 1 kritik ve 9 yüksek açık kapatıldı:
+  - `drizzle-orm` 0.45.4;
+  - `nodemailer` 10.6.2;
+  - `ajv` 8.18.0;
+  - `fast-xml-parser` ve `postcss` override.
+
+  CI'da bağımlılık kapısı (B182).
+- **Sır taraması:** `scripts/check-secrets.mjs` (`pnpm check`).
+- **Ana anahtar döndürme:**
+  - iki anahtarla okuma (`FLEXA_MASTER_KEY_PREVIOUS`);
+  - `cli.js rotate-master-key`;
+  - runbook `docs/security/key-rotation.md` (B183).
+- **Raporlar** (`docs/security/`): penetrasyon raporu, OWASP Top 10 listesi, veri uyumu listesi.
+
+### Testler
+- API entegrasyon:
+  - `pentest-tenant.int.test.ts` (2 test);
+  - `pentest-authz.int.test.ts` (5 test);
+  - `key-rotation.int.test.ts` (1 test).
+- Birim: anahtar halkasının döndürme davranışı.
+
 ## P12d — G13: eval kapısı, red-team, yük, yönetim ekranı, belgeler, demo · 2026-12-01 · ✅ (CI PR'da çalışacak)
 
 > `docs/p12-plan.md` §18–24. P12'nin son adımı; P12 (AI asistanı) tamamlandı.

@@ -20,7 +20,8 @@
   },
   "dependencies": {
     "@flexa/config": "workspace:*",
-    "drizzle-orm": "0.44.7",
+    "@flexa/security": "workspace:*",
+    "drizzle-orm": "0.45.4",
     "pg": "8.23.1"
   },
   "devDependencies": {

@@ -147,7 +147,7 @@ export class AppModule {
         { provide: REDIS, useValue: deps.redis },
         { provide: MAILER, useValue: deps.mailer },
         { provide: SIGNER, useValue: TokenSigner.fromBase64(deps.env.JWT_PRIVATE_KEY_B64, deps.env.JWT_ISSUER) },
-        { provide: KEYRING, useValue: new KeyRing(deps.env.FLEXA_MASTER_KEY) },
+        { provide: KEYRING, useValue: new KeyRing(deps.env.FLEXA_MASTER_KEY, deps.env.FLEXA_MASTER_KEY_PREVIOUS ?? null) },
         { provide: APP_FILTER, useClass: ProblemFilter },
         AccessGuard,
         TenantGuard,

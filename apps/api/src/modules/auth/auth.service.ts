@@ -3,7 +3,6 @@ import type { ApiEnv } from '@flexa/config';
 import { and, eq, isNull, schema, sql, type DbHandle } from '@flexa/db';
 import {
   checkPasswordPolicy,
-  decrypt,
   dummyPasswordHash,
   hashPassword,
   hashRecoveryCode,
@@ -133,7 +132,7 @@ export class AuthService {
       const [m] = await tx.select().from(schema.userMfa).where(eq(schema.userMfa.userId, userId));
       if (!m?.totpEnabledAt) return false;
       if (input.code) {
-        const secret = decrypt(this.keys.platformKey('mfa'), m.totpSecretEnc, `mfa:${userId}`).toString();
+        const secret = this.keys.decryptPlatform('mfa', m.totpSecretEnc, `mfa:${userId}`).toString();
         const step = verifyTotp(secret, input.code, m.totpLastUsedStep ?? null);
         if (step === null) return false;
         // Conditional update makes replay impossible even for two concurrent requests with the same code.
