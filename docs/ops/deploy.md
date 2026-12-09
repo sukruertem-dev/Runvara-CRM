@@ -9,6 +9,8 @@ Bu kılavuz Flexa'yı bir Hetzner Cloud sunucusunda `flexacrm.net` alan adıyla 
 | `.env.production.example` | Ayar şablonu; sunucuda `.env.production` olur |
 | `scripts/prod-env.mjs` | Şablondan `.env.production` yazar, sırları rastgele üretir |
 | `infra/backup/pg-backup.sh` | Günlük `pg_dump` (+ isteğe bağlı ek dosyaları) yedeği |
+| `infra/backup/restore-check.sh` | Aylık yedek tatbikatı: yedek dönüyor mu, RLS ve anahtarlar yerinde mi |
+| `infra/observability/alerts.yml` | Prometheus alarm kuralları (`docs/ops/observability.md`) |
 
 Yerel `docker-compose.yml`'den farkları: Mailpit yok (gerçek SMTP sağlayıcısı), postgres/redis/S3/api/web için açık port yok; dışarıya yalnızca Caddy 80/443 açılır. S3 kimlik doğrulamalı çalışır. Çerezler `Secure` ve `__Host-` önekli.
 
@@ -177,6 +179,11 @@ crontab -e
 ```
 
 - Betik `pg_dump --format=custom --create` ile tüm veritabanını (roller hariç; roller `.env.production`'dan yeniden oluşur) yazar, dökümü `pg_restore --list` ile sınar, `BACKUP_KEEP_DAYS` günden eskileri siler.
+- **Yedek tatbikatı:** ayda bir son yedeği geçici bir veritabanına döndürüp denetler, sonra siler; canlı veritabanına dokunmaz. Diskte veritabanı kadar boş yer ister (`docs/ops/runbook.md`):
+
+  ```sh
+  30 4 1 * * /opt/flexa/infra/backup/restore-check.sh >> /var/backups/flexa/restore-check.log 2>&1
+  ```
 - Yedekleri sunucu dışına kopyalayın (ör. Hetzner Storage Box'a `rsync`/`rclone`). Aynı diskteki yedek sunucu kaybında işe yaramaz.
 - Yedekler şifreli alanları şifreli tutar; açmak için aynı `FLEXA_MASTER_KEY` gerekir.
 - Tek tenant'ın geri yüklenmesi ayrı süreçtir: `docs/ops/tenant-restore.md`.
@@ -188,14 +195,16 @@ cd /opt/flexa
 infra/backup/pg-backup.sh                 # önce yedek
 git pull --ff-only
 fx build migrate && fx build worker && fx build web
-fx up -d                                  # migrate yeni migration'ları uygular, servisler yeni görüntüyle açılır
+fx run --rm migrate node node_modules/@flexa/db/dist/cli.js migrate-status   # bekleyenler; "modified" boş olmalı
+fx run --rm migrate                       # göçler; eski sürüm çalışmaya devam eder. Hata verirse burada durun
+fx up -d                                  # servisler yeni görüntüyle açılır
 fx ps
 docker image prune -f
 ```
 
 Güncelleme sırasında birkaç saniyelik kesinti olur. `.env.example`'a yeni bir ayar eklenmişse sürüm notlarına bakıp `.env.production`'a da ekleyin; `fx config --quiet` eksik zorunlu ayarı söyler.
 
-Geri alma: `git checkout <önceki-commit>`, yeniden derleyip `fx up -d`. Migration'lar geri alınmaz; yeni sürüm şemayı değiştirdiyse §10 ile güncelleme öncesi yedeğe dönün.
+Geri alma: `git checkout <önceki-commit>`, yeniden derleyip `fx up -d`. Migration'lar geri alınmaz ve gerekmez: bir sürüm yalnız genişleten şema değişikliği getirir, önceki sürüm yeni şemayla çalışır (ADR-0029). Sürüm notu "daraltan göç" diyorsa §10 ile güncelleme öncesi yedeğe dönün. Göç başarısız olursa: `docs/ops/runbook.md`.
 
 ## 10. Yedekten dönüş (tüm veritabanı)
 
@@ -227,6 +236,8 @@ fx up -d
 | Ek dosya indirilemiyor | `files.flexacrm.net` DNS kaydı ve sertifikası; `fx logs s3` |
 | Disk doluyor | `docker system df`; günlükler servis başına 50 MB ile sınırlı; eski yedekler `BACKUP_KEEP_DAYS` |
 
+Olay adımları (kesinti, kuyruk, telefoni, tenant ve yetki olayı): `docs/ops/runbook.md`.
+
 ## Bu kurulumda olmayanlar
 
 - ClamAV: ek dosyalar `unscanned` işaretlenir, `clean` sayılmaz. Gerekirse `CLAMAV_HOST` ile bir clamd konteyneri eklenir (≈1,5 GB RAM).
@@ -238,3 +249,6 @@ fx up -d
 - Yük ayarları (P13b, `docs/perf/README.md`):
   - `TELEPHONY_TENANT_CONCURRENCY` (4): bir API sürecinin aynı kiracıdan aynı anda işlediği santral olayı. API havuzu 20 bağlantıdır; bir kiracının patlaması havuzun en çok bu kadarını tutar.
   - `DATASERVICE_LOOKUP_TIMEOUT_MS` (120): Data Servisi aramasının bütçesi. Aşılırsa santrale 504 ve `Retry-After: 0` döner, santral varsayılan akışına geçer.
+- Dayanıklılık ve izleme ayarları (P13c):
+  - `METRICS_TOKEN` (boş): `GET /metrics` token'ı, en az 32 karakter. Boşsa uç yoktur. Prometheus bu kurulumda yoktur; nasıl bağlanacağı `docs/ops/observability.md`'dedir.
+  - `REDIS_COMMAND_TIMEOUT_MS` (1000): istek yolundaki bir Redis komutunun bütçesi. Aşılırsa istek asılmaz (ADR-0029).

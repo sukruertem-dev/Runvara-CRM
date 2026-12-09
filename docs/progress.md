@@ -1,5 +1,23 @@
 # İlerleme
 
+## P13c — F8 + G10: dayanıklılık ve işletim · 2026-12-09 · ✅ (CI PR'da çalışacak)
+
+> `docs/p13-plan.md` (P13c). Sırada P13d (belgeler ve sürüm).
+
+### Yapılanlar
+- **Kaos:** Redis ve PostgreSQL bağlantıları kesildi ve asıldı (ADR-0029, B190).
+  - Bulgu: Redis kesintisi bütün istekleri asıyordu; DB kopunca 500 dönüyordu, DB ağı asılınca istekler bekliyordu.
+  - Şimdi okumalar ve çoğu yazma Redis'siz sürer; bağımlılık hatası 503 ve `Retry-After` verir; bağlantı gelince kendiliğinden düzelir.
+- **Kesintisiz göç:** `CREATE INDEX CONCURRENTLY` dosyaları, geçersiz indeks denetimi, `migrate-status` (B191). Güncellemede göç artık `up`'tan önce ayrı çalışır.
+- **Yedek tatbikatı:** `verify-restore` ve `infra/backup/restore-check.sh`.
+- **Kiracı anahtarı döndürme:** `rotate-tenant-key`; şifreli değerler kendi anahtar sürümüyle okunur (B189).
+- **Gözlemlenebilirlik:** `/metrics` (B192), 12 Prometheus alarmı, pano önerisi.
+- **Runbook:** `docs/ops/runbook.md`.
+
+### Testler
+- API: `chaos` (4), `metrics` (2), `tenant-key-rotation` (1).
+- DB: `migrate` (3), `backup-restore` (4).
+
 ## P13b — F8 + G10: performans ve yük · 2026-12-09 · ✅ (CI PR'da çalışacak)
 
 > `docs/p13-plan.md` (P13b). Sırada P13c (dayanıklılık ve işletim).
