@@ -94,6 +94,10 @@ export const apiEnvSchema = commonEnvSchema.extend({
   /** Data Service mTLS (B133): the header in which the TLS-terminating proxy passes the client certificate's SHA-256
    *  (hex). The proxy must strip it from incoming requests. Empty = only certificates on a direct TLS socket count. */
   DATASERVICE_CLIENT_CERT_HEADER: z.string().regex(/^[a-z0-9-]{0,64}$/).default(''),
+  /** Data Service lookup budget: past it the PBX gets 504 + Retry-After: 0 and takes its default route. */
+  /** Provider callbacks of one tenant processed at once by an API process; the rest wait (P13b noisy neighbour). */
+  TELEPHONY_TENANT_CONCURRENCY: z.coerce.number().int().min(1).max(50).default(4),
+  DATASERVICE_LOOKUP_TIMEOUT_MS: z.coerce.number().int().min(50).max(5000).default(120),
   /** Hold the Asterisk ARI event connections in this process (with the event consumers; one per provider by lease). */
   TELEPHONY_GATEWAY: bool.default(true),
 }).refine((e) => !(e.NODE_ENV === 'production' && e.OIDC_ALLOW_INSECURE_LOCALHOST), {

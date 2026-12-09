@@ -3,12 +3,14 @@ import { recordScope } from '@flexa/authz';
 import type { CallLink, CallListQuery, ClickToCall, z } from '@flexa/contracts';
 import { sql, type Db, type DbHandle, type SQL } from '@flexa/db';
 import { deriveCall, ipAllowed, TelephonyEvent, verifySignature, type AgentStateEvent, type ParsedWebhook, type RecordingReady } from '@flexa/telephony';
+import type { ApiEnv } from '@flexa/config';
 import { audit } from '../../common/audit';
 import { authorize } from '../../common/authorize';
+import { KeyedLimiter } from '../../common/keyed-limiter';
 import { ProblemError } from '../../common/problem';
 import { recordPredicate, uuidArray } from '../../common/record-access';
 import { dbCtx, type TenantRequestContext } from '../../common/request-context';
-import { DB } from '../../infra/tokens';
+import { DB, ENV } from '../../infra/tokens';
 import { CRM, readCrmRow } from '../crm/crm-objects';
 import { reachability } from '../customers/customers.service';
 import { canReadRecord } from '../records/mentions';
@@ -65,7 +67,16 @@ const NAME: Record<RecordType, SQL> = {
 export class CallsService {
   private readonly log = new Logger('calls');
 
-  constructor(@Inject(DB) private readonly db: DbHandle, private readonly telephony: TelephonyService, private readonly recordings: RecordingsService) {}
+  private readonly perTenant: KeyedLimiter;
+
+  constructor(
+    @Inject(DB) private readonly db: DbHandle,
+    private readonly telephony: TelephonyService,
+    private readonly recordings: RecordingsService,
+    @Inject(ENV) env: ApiEnv,
+  ) {
+    this.perTenant = new KeyedLimiter(env.TELEPHONY_TENANT_CONCURRENCY);
+  }
 
   // ------------------------------------------------------------------ ingest
   /** A provider callback: answers the HTTP status. Nothing about another tenant is revealed by any answer. */
@@ -77,6 +88,11 @@ export class CallsService {
       await this.unrouted(null, 'unknown_provider', null, rawBody);
       throw new ProblemError('NOT_FOUND');
     }
+    // One tenant's burst holds a bounded share of the connection pool; another tenant's callbacks are not queued behind it.
+    return this.perTenant.run(tenantId, () => this.ingestFor(tenantId, providerId, rawBody, signature, ip));
+  }
+
+  private async ingestFor(tenantId: string, providerId: string, rawBody: string | undefined, signature: string | undefined, ip: string): Promise<{ status: 202 }> {
     const ctx = { tenantId, userId: null, segments: SYSTEM_SEGMENTS };
     const { provider, secrets, moduleOn } = await this.db.withTenant(ctx, async (tx) => {
       const p = await this.telephony.providerRow(tx, providerId);
@@ -127,7 +143,10 @@ export class CallsService {
     }
     for (const r of parsed.recordings) await this.recordingReady(tenantId, providerId, r);
     for (const a of parsed.agents) await this.agentReported(tenantId, providerId, a);
-    await this.db.withTenant({ tenantId, userId: null, segments: SYSTEM_SEGMENTS }, (tx) => tx.execute(sql`UPDATE telephony_providers SET last_event_at = now() WHERE id = ${providerId}`));
+    // At most every 5 s: every callback writing the provider's row made a burst wait on that row's lock.
+    await this.db.withTenant({ tenantId, userId: null, segments: SYSTEM_SEGMENTS }, (tx) => tx.execute(sql`
+      UPDATE telephony_providers SET last_event_at = now()
+      WHERE id = ${providerId} AND (last_event_at IS NULL OR last_event_at < now() - interval '5 seconds')`));
     return out;
   }
 

@@ -19,7 +19,7 @@ import { mapDbError } from '../../common/http-helpers';
 import { ProblemError } from '../../common/problem';
 import { dbCtx, type TenantRequestContext } from '../../common/request-context';
 import { DB } from '../../infra/tokens';
-import { assertCan, canAssignTo, recordPredicate, type RecordShape } from '../../common/record-access';
+import { assertCan, canAssignTo, listPredicate, recordPredicate, recordTerms, visibleIds, type RecordShape } from '../../common/record-access';
 import { randomUUID } from 'node:crypto';
 import { recordActivity, viewDiff } from '../../common/activity';
 import { notify } from '../../common/notify';
@@ -86,6 +86,7 @@ export const TASK_SHAPE: RecordShape = {
   type: 'task',
   resource: 'core.task',
   from: sql`tasks t JOIN statuses s ON s.tenant_id = t.tenant_id AND s.id = t.status_id`,
+  table: 'tasks',
   queueColumn: true,
   assigneeColumn: true,
   registry: async (tx) => taskRegistry(await loadFieldDefs(tx, 'task')),
@@ -106,6 +107,21 @@ export async function taskReadPredicate(tx: Db, t: TenantRequestContext): Promis
     terms.push(sql`(t.related_type = ${type} AND t.related_id IN (SELECT t.id FROM ${def.from} WHERE t.deleted_at IS NULL AND ${parent}))`);
   }
   return sql`(${sql.join(terms, sql` OR `)})`;
+}
+
+/** taskReadPredicate for a list of live tasks, driven from indexes (see visibleIds): the caller's own terms and the
+ *  tasks of parent records the caller can read are each selected on their own; sharing-rule criteria stay a filter. */
+export async function taskListPredicate(tx: Db, t: TenantRequestContext): Promise<SQL> {
+  const own = await recordTerms(tx, t, TASK_SHAPE, 'read');
+  if (own.all) return sql`TRUE`;
+  const keyed = [...own.keyed];
+  for (const type of CRM_TYPES) {
+    const def = CRM[type];
+    if (recordScope(t.authz, 'read', def.resource).kind === 'none') continue;
+    const parent = await listPredicate(tx, t, def.shape, 'read');
+    keyed.push(sql`t.related_type = ${type} AND t.related_id IN (SELECT t.id FROM ${def.from} WHERE t.deleted_at IS NULL AND ${parent})`);
+  }
+  return visibleIds(TASK_SHAPE.table, { all: false, keyed, rules: own.rules });
 }
 
 const iso = (d: Date | null): string | null => (d ? d.toISOString() : null);

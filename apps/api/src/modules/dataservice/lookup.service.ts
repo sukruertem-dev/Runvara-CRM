@@ -1,9 +1,10 @@
 import { Inject, Injectable } from '@nestjs/common';
+import type { ApiEnv } from '@flexa/config';
 import { DS_FIELDS, type DsField } from '@flexa/contracts';
 import { sql, type Db, type DbHandle } from '@flexa/db';
 import { parsePhoneNumberFromString } from 'libphonenumber-js';
 import { ProblemError } from '../../common/problem';
-import { DB, REDIS, type Redis } from '../../infra/tokens';
+import { DB, ENV, REDIS, type Redis } from '../../infra/tokens';
 import { phoneCountry } from '../crm/crm.service';
 import { settingValue } from '../telephony/settings';
 import { DsAccessLog, requireScope, type AccessEntry, type DsClient } from './ds-auth';
@@ -22,7 +23,6 @@ type Full = Required<DsRecord>;
 interface Found { known: boolean; ambiguous: boolean; record: Full | null }
 interface TenantMeta { at: number; country: ReturnType<typeof phoneCountry>; timezone: string; allowed: DsField[] }
 
-export const LOOKUP_TIMEOUT_MS = 120;
 const HIT_TTL_SEC = 60;
 const MISS_TTL_SEC = 15;
 const META_MS = 30_000;
@@ -53,7 +53,12 @@ export function pick(record: Full, fields: readonly DsField[]): DsRecord {
 export class DsLookupService {
   private readonly meta = new Map<string, TenantMeta>();
 
-  constructor(@Inject(DB) private readonly db: DbHandle, @Inject(REDIS) private readonly redis: Redis, private readonly accessLog: DsAccessLog) {}
+  constructor(
+    @Inject(DB) private readonly db: DbHandle,
+    @Inject(REDIS) private readonly redis: Redis,
+    private readonly accessLog: DsAccessLog,
+    @Inject(ENV) private readonly env: ApiEnv,
+  ) {}
 
   /** The tenant's country (number parsing), time zone and field policy; kept 30 s. */
   async tenantMeta(tenantId: string): Promise<TenantMeta> {
@@ -152,7 +157,7 @@ export class DsLookupService {
     let e164: string | null = null;
     let timer: NodeJS.Timeout | undefined;
     const timeout = new Promise<never>((_, reject) => {
-      const left = Math.max(1, LOOKUP_TIMEOUT_MS - (performance.now() - startedAt));
+      const left = Math.max(1, this.env.DATASERVICE_LOOKUP_TIMEOUT_MS - (performance.now() - startedAt));
       timer = setTimeout(() => { reject(new ProblemError('LOOKUP_TIMEOUT', 'the lookup took too long; use the default route', {}, { 'retry-after': '0' })); }, left);
     });
     const work = (async () => {
