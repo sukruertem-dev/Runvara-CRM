@@ -1,0 +1,37 @@
+name: perf
+
+# P13b (docs/p13-plan.md §13): the performance and load measurements (docs/perf/) run every night and on demand. They
+# seed 100 000-row workspaces in Testcontainers and take tens of minutes, too long for every pull request. A budget
+# missed fails the run; the measured tables are kept as an artifact.
+on:
+  schedule:
+    - cron: '30 1 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: perf
+  cancel-in-progress: false
+
+jobs:
+  perf:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v5
+        with: { version: 10.34.9 }
+      - uses: actions/setup-node@v5
+        with: { node-version: 24, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: 'API performance and load (Testcontainers: PostgreSQL 18 + Redis 7 + SeaweedFS)'
+        run: pnpm --filter @flexa/api test:perf
+      - name: Workflow cycle check
+        run: pnpm --filter @flexa/workflow test:perf
+      - name: Keep the measured tables
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: perf-${{ github.run_id }}
+          path: docs/perf/
+          retention-days: 30
