@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { superQuery } from '@flexa/db/testing';
 import { Simulator } from '@flexa/telephony';
 import { CallCenterService } from '../src/modules/telephony/call-center.service';
@@ -232,6 +232,32 @@ describe('recordings (CC-12, AC-G7-8, SCN-09)', () => {
       expect((await sql(`SELECT status, storage_key FROM call_recordings WHERE tenant_id = $1`, [w.tenantId]))[0]).toEqual({ status: 'deleted', storage_key: null });
       expect((await anon.raw('GET', String(link.url))).statusCode).toBe(404);
     } finally {
+      await w.sim.close();
+    }
+  });
+
+  it('slow recording transfers do not hold the slots of a tenant\'s live call events (PR #40)', async () => {
+    const w = await setup();
+    const recordings = h.app.get(RecordingsService);
+    let release = (): void => undefined;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const slow = vi.spyOn(recordings, 'fetchSafely').mockImplementation(() => held);
+    try {
+      // More recordings in transfer than the tenant's event slots (TELEPHONY_TENANT_CONCURRENCY, 4).
+      const ended = w.sim.incoming({ from: '+905321112233', did: w.did, agent: '101' });
+      const transfers = Array.from({ length: 6 }, () => ended.recorded(Buffer.from('ses'), 5));
+      await vi.waitFor(async () => {
+        expect(await sql(`SELECT count(*)::int AS n FROM call_recordings WHERE tenant_id = $1`, [w.tenantId])).toEqual([{ n: 6 }]);
+      });
+      // A new call still rings through while every transfer waits.
+      const live = w.sim.incoming({ from: '+905321114455', did: w.did, agent: '101' });
+      expect(await Promise.race([live.ring(), new Promise((r) => setTimeout(() => r('blocked'), 5000))])).toEqual([202]);
+      expect(await callId(w, live.sid)).toMatch(/^[0-9a-f-]{36}$/);
+      release();
+      expect((await Promise.all(transfers)).map((t) => t.status)).toEqual(Array(6).fill(202));
+    } finally {
+      release();
+      slow.mockRestore();
       await w.sim.close();
     }
   });

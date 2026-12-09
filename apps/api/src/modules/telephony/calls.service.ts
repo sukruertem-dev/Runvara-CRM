@@ -68,6 +68,8 @@ export class CallsService {
   private readonly log = new Logger('calls');
 
   private readonly perTenant: KeyedLimiter;
+  /** Recording transfers of one tenant (provider download, storage upload): their own bound, outside the event slots. */
+  private readonly transfers: KeyedLimiter;
 
   constructor(
     @Inject(DB) private readonly db: DbHandle,
@@ -76,6 +78,7 @@ export class CallsService {
     @Inject(ENV) env: ApiEnv,
   ) {
     this.perTenant = new KeyedLimiter(env.TELEPHONY_TENANT_CONCURRENCY);
+    this.transfers = new KeyedLimiter(env.TELEPHONY_TENANT_CONCURRENCY);
   }
 
   // ------------------------------------------------------------------ ingest
@@ -89,10 +92,14 @@ export class CallsService {
       throw new ProblemError('NOT_FOUND');
     }
     // One tenant's burst holds a bounded share of the connection pool; another tenant's callbacks are not queued behind it.
-    return this.perTenant.run(tenantId, () => this.ingestFor(tenantId, providerId, rawBody, signature, ip));
+    const recordings = await this.perTenant.run(tenantId, () => this.ingestFor(tenantId, providerId, rawBody, signature, ip));
+    // A slow recording transfer must not keep the tenant's live call events (ringing, hangup, agent state) waiting.
+    if (recordings.length) await this.transfers.run(tenantId, () => this.fetchRecordings(tenantId, recordings));
+    return { status: 202 };
   }
 
-  private async ingestFor(tenantId: string, providerId: string, rawBody: string | undefined, signature: string | undefined, ip: string): Promise<{ status: 202 }> {
+  /** Verifies and stores a callback; answers the recordings it announced, still to be fetched. */
+  private async ingestFor(tenantId: string, providerId: string, rawBody: string | undefined, signature: string | undefined, ip: string): Promise<string[]> {
     const ctx = { tenantId, userId: null, segments: SYSTEM_SEGMENTS };
     const { provider, secrets, moduleOn } = await this.db.withTenant(ctx, async (tx) => {
       const p = await this.telephony.providerRow(tx, providerId);
@@ -105,7 +112,7 @@ export class CallsService {
     if (!moduleOn) throw new ProblemError('MODULE_DISABLED');
     if (provider.status !== 'active') {
       await this.unrouted(providerId, 'provider_disabled', null, rawBody);
-      return { status: 202 };
+      return [];
     }
     let body: unknown;
     try {
@@ -120,14 +127,24 @@ export class CallsService {
     } catch (e) {
       throw new ProblemError('VALIDATION_FAILED', (e as Error).message.slice(0, 500));
     }
-    await this.ingestParsed(tenantId, providerId, parsed);
-    return { status: 202 };
+    return (await this.ingestEvents(tenantId, providerId, parsed)).recordings;
   }
 
   /** Normalized events of a provider whose tenant is known (webhook, ARI gateway, Data Service ingestion): an inbound
    *  call counts only through one of the tenant's DIDs (B1). Answers what became of the call events. */
   async ingestParsed(tenantId: string, providerId: string, parsed: ParsedWebhook): Promise<{ accepted: number; duplicates: number; unrouted: number }> {
-    const out = { accepted: 0, duplicates: 0, unrouted: 0 };
+    const { recordings, ...out } = await this.ingestEvents(tenantId, providerId, parsed);
+    await this.fetchRecordings(tenantId, recordings);
+    return out;
+  }
+
+  private async fetchRecordings(tenantId: string, ids: readonly string[]): Promise<void> {
+    for (const id of ids) await this.recordings.fetchSafely(tenantId, id);
+  }
+
+  /** Stores the events of a callback and the recordings it announces (as pending): no provider or storage transfer. */
+  private async ingestEvents(tenantId: string, providerId: string, parsed: ParsedWebhook): Promise<{ accepted: number; duplicates: number; unrouted: number; recordings: string[] }> {
+    const out = { accepted: 0, duplicates: 0, unrouted: 0, recordings: [] as string[] };
     for (const e of parsed.calls) {
       // An inbound call is routed by its DID, which must be one of this provider's tenant's numbers.
       if (e.direction === 'in') {
@@ -141,7 +158,10 @@ export class CallsService {
       if (await this.storeEvent(tenantId, providerId, e)) out.accepted += 1;
       else out.duplicates += 1;
     }
-    for (const r of parsed.recordings) await this.recordingReady(tenantId, providerId, r);
+    for (const r of parsed.recordings) {
+      const id = await this.recordingReady(tenantId, providerId, r);
+      if (id !== null) out.recordings.push(id);
+    }
     for (const a of parsed.agents) await this.agentReported(tenantId, providerId, a);
     // At most every 5 s: every callback writing the provider's row made a burst wait on that row's lock.
     await this.db.withTenant({ tenantId, userId: null, segments: SYSTEM_SEGMENTS }, (tx) => tx.execute(sql`
@@ -180,8 +200,9 @@ export class CallsService {
     return ids.length;
   }
 
-  /** A finished recording of one of the tenant's calls: kept as pending, then fetched and stored encrypted. */
-  private async recordingReady(tenantId: string, providerId: string, r: RecordingReady): Promise<void> {
+  /** A finished recording of one of the tenant's calls: kept as pending (fetched and stored encrypted by the caller).
+   *  Answers the new row, or null for a resend. */
+  private async recordingReady(tenantId: string, providerId: string, r: RecordingReady): Promise<string | null> {
     // Kept even when its call is not known yet (the callback came first, or the call's events failed): the call is
     // resolved when the recording is fetched, by the sweep if not now.
     const id = await this.db.withTenant({ tenantId, userId: null, segments: SYSTEM_SEGMENTS }, async (tx) => {
@@ -191,8 +212,7 @@ export class CallsService {
         VALUES (${tenantId}, ${call?.id ?? null}, ${providerId}, ${r.providerCallId}, ${r.recordingRef}, ${r.durationSec})
         ON CONFLICT (tenant_id, provider_id, recording_ref) DO NOTHING RETURNING id`)).rows[0]?.id ?? null;
     });
-    if (id === null) return;
-    await this.recordings.fetchSafely(tenantId, id);
+    return id;
   }
 
   /** The PBX's side of an agent's state (two-way sync, CC-10). Unknown extensions are ignored. */
