@@ -22,6 +22,39 @@ export interface DbHandle {
   close(): Promise<void>;
 }
 
+/** The database did not answer: unreachable, connection lost, or no answer in time. Callers answer 503 and retry. */
+export class DatabaseUnavailableError extends Error {
+  readonly code = 'DB_UNAVAILABLE';
+  constructor(message: string, options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = 'DatabaseUnavailableError';
+  }
+}
+
+/** A hung network answers nothing and the server-side statement_timeout never fires: the first statement of a
+ *  transaction (and the readiness ping) must answer within this, or the connection is dropped. */
+const FIRST_ANSWER_MS = 3_000;
+
+async function firstAnswer<T>(work: Promise<T>): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([work, new Promise<never>((_, reject) => {
+      timer = setTimeout(() => { reject(new DatabaseUnavailableError('no answer from the database')); }, FIRST_ANSWER_MS);
+    })]);
+  } finally {
+    clearTimeout(timer);
+    work.catch(() => undefined);
+  }
+}
+
+async function connect(pool: pg.Pool): Promise<pg.PoolClient> {
+  try {
+    return await pool.connect();
+  } catch (e) {
+    throw new DatabaseUnavailableError('cannot connect to the database', { cause: e });
+  }
+}
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function assertUuid(value: string, name: string): void {
@@ -35,20 +68,30 @@ export function createDb(connectionString: string, options: { max?: number; appl
     application_name: options.applicationName ?? 'flexa',
     statement_timeout: 5_000,
     idle_in_transaction_session_timeout: 10_000,
+    // A new connection that cannot be made (or authenticated) in time fails instead of waiting for ever.
+    connectionTimeoutMillis: FIRST_ANSWER_MS,
+    // A connection whose network died while idle or mid-query is found by the kernel, not only by the next write.
+    keepAlive: true,
+    keepAliveInitialDelayMillis: 10_000,
   });
   // A connection the server drops (restart, network reset) emits 'error'. Without a listener Node treats it as
   // an uncaught exception and the whole process exits; the pool already discards an idle client that failed.
   pool.on('error', () => undefined);
 
   async function inTransaction<T>(settings: Record<string, string>, fn: (db: Db) => Promise<T>): Promise<T> {
-    const client = await pool.connect();
+    const client = await connect(pool);
     // The same for a client in use: the running query rejects on its own; the broken client is then
     // destroyed instead of returned to the pool.
     let broken: Error | undefined;
     const onError = (e: Error): void => { broken = e; };
     client.on('error', onError);
     try {
-      await client.query('BEGIN');
+      try {
+        await firstAnswer(client.query('BEGIN'));
+      } catch (e) {
+        broken = e as Error;
+        throw e;
+      }
       const entries = Object.entries(settings);
       if (entries.length > 0) {
         // set_config(..., true) == SET LOCAL: scoped to this transaction, never leaks to the pool.
@@ -59,10 +102,13 @@ export function createDb(connectionString: string, options: { max?: number; appl
       await client.query('COMMIT');
       return result;
     } catch (err) {
-      await client.query('ROLLBACK').catch(() => undefined);
+      // A lost connection has nothing to roll back (the server ends the transaction) and would not answer.
+      if (!broken) await client.query('ROLLBACK').catch(() => undefined);
       throw err;
     } finally {
-      client.off('error', onError);
+      // A broken client is discarded, and its socket may still report the loss later: the listener stays, or that
+      // late 'error' would be an uncaught exception that ends the process.
+      if (!broken) client.off('error', onError);
       client.release(broken);
     }
   }
@@ -93,11 +139,18 @@ export function createDb(connectionString: string, options: { max?: number; appl
       return inTransaction({}, fn);
     },
     async ping() {
-      const client = await pool.connect();
+      const client = await connect(pool);
+      let broken: Error | undefined;
+      const onError = (e: Error): void => { broken = e; };
+      client.on('error', onError);
       try {
-        await client.query('SELECT 1');
+        await firstAnswer(client.query('SELECT 1'));
+      } catch (e) {
+        broken = e as Error;
+        throw e;
       } finally {
-        client.release();
+        if (!broken) client.off('error', onError);
+        client.release(broken);
       }
     },
     close() {
