@@ -3,11 +3,13 @@ import { APP_FILTER, APP_INTERCEPTOR } from '@nestjs/core';
 import { KeyRing, TokenSigner } from '@flexa/security';
 import { ProblemFilter } from './common/problem.filter';
 import { AccessGuard, TenantGuard } from './common/guards';
-import { DB, ENV, KEYRING, MAILER, REDIS, REPORT_DB, SCANNER, SIGNER, STORAGE, type ApiDeps } from './infra/tokens';
+import { DB, ENV, HTTP_METRICS, KEYRING, MAILER, REDIS, REPORT_DB, SCANNER, SIGNER, STORAGE, type ApiDeps } from './infra/tokens';
 import { AuthController } from './modules/auth/auth.controller';
 import { AuthService } from './modules/auth/auth.service';
 import { SessionService } from './modules/auth/session.service';
 import { HealthController } from './modules/health/health.controller';
+import { MetricsController } from './modules/health/metrics.controller';
+import { HttpMetrics } from './infra/metrics';
 import { InvitationsController } from './modules/invitations/invitations.controller';
 import { MeController } from './modules/me/me.controller';
 import { OidcService } from './modules/sso/oidc.service';
@@ -135,7 +137,7 @@ export class AppModule {
   static forRoot(deps: ApiDeps): DynamicModule {
     return {
       module: AppModule,
-      controllers: [HealthController, AuthController, MeController, TenancyController, InvitationsController, SsoController, TasksController, TaskConfigController, RqlController, ViewsController, ConfigController,
+      controllers: [HealthController, MetricsController, AuthController, MeController, TenancyController, InvitationsController, SsoController, TasksController, TaskConfigController, RqlController, ViewsController, ConfigController,
         // Operation routes first: Fastify matches static segments before parameters either way, but keep it explicit.
         CrmOperationsController, AccountsController, ContactsController, LeadsController, OpportunitiesController, CasesController, NotesController,
         AccessAdminController, ...SHARES_CONTROLLERS,
@@ -145,6 +147,7 @@ export class AppModule {
         { provide: DB, useValue: deps.db },
         { provide: REPORT_DB, useValue: deps.reportDb ?? deps.db },
         { provide: REDIS, useValue: deps.redis },
+        { provide: HTTP_METRICS, useValue: deps.httpMetrics ?? new HttpMetrics() },
         { provide: MAILER, useValue: deps.mailer },
         { provide: SIGNER, useValue: TokenSigner.fromBase64(deps.env.JWT_PRIVATE_KEY_B64, deps.env.JWT_ISSUER) },
         { provide: KEYRING, useValue: new KeyRing(deps.env.FLEXA_MASTER_KEY, deps.env.FLEXA_MASTER_KEY_PREVIOUS ?? null) },

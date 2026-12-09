@@ -2,6 +2,7 @@ import { ArgumentsHost, Catch, HttpException, type ExceptionFilter } from '@nest
 import { PROBLEM_TYPE_BASE, type ErrorCode, type ProblemDetails } from '@flexa/contracts';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { ZodError } from 'zod';
+import { isDependencyDown } from './dependency';
 import { ProblemError } from './problem';
 
 const TITLES: Partial<Record<ErrorCode, string>> = {
@@ -40,6 +41,8 @@ export function toProblem(err: unknown, req: FastifyRequest): { problem: Problem
       headers: err.headers,
     };
   }
+  // The database or Redis is unreachable: a temporary state the client retries, not an internal error.
+  if (isDependencyDown(err)) return toProblem(new ProblemError('UPSTREAM_UNAVAILABLE', 'a service the request needs is not reachable', {}, { 'retry-after': '5' }), req);
   if (err instanceof ZodError) {
     return {
       problem: {

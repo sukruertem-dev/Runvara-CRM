@@ -151,7 +151,7 @@ export class SsoProvidersService {
         return { ...base, kind: 'saml' as const, idpEntityId: p.idpEntityId, idpSsoUrl: p.idpSsoUrl, idpCerts: p.idpCerts };
       }
       if (!p.issuer || !p.clientId || !p.clientSecretEnc) throw new ProblemError('NOT_FOUND');
-      const { key } = await this.provisioning.tenantKey(tx, tenantId);
+      const { key } = await this.provisioning.tenantKey(tx, tenantId, p.keyVersion);
       return { ...base, kind: 'oidc' as const, issuer: p.issuer, clientId: p.clientId, clientSecret: decrypt(key, p.clientSecretEnc, `sso:${p.id}`).toString() };
     });
   }

@@ -10,6 +10,7 @@ import { dbCtx, type TenantRequestContext } from '../../common/request-context';
 import { DB, ENV, REDIS, type ApiEnv, type Redis } from '../../infra/tokens';
 import { DeliveryService, personalDelivery, quietNow, type PersonalDelivery } from './delivery.service';
 import { NotificationsService } from './notifications.service';
+import { blockingConnection } from '../../infra/redis';
 
 // Web push (MEN-07, ADR-0017 §3): the message names who acted and opens the notice; what it is about is read
 // through the API when it opens, with the rights of that moment. Endpoints come from browsers, so they follow
@@ -90,7 +91,7 @@ export class PushService implements OnApplicationShutdown {
   }
 
   startWorker(): void {
-    this.worker ??= new Worker(PUSH_QUEUE, async (job: Job<PushJob>) => { await this.deliver(job.data); }, { connection: this.redis.duplicate(), concurrency: 8 });
+    this.worker ??= new Worker(PUSH_QUEUE, async (job: Job<PushJob>) => { await this.deliver(job.data); }, { connection: blockingConnection(this.redis), concurrency: 8 });
   }
 
   /** To every browser of one person. Quiet hours and lost access end it; a browser that is gone is forgotten. */

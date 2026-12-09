@@ -7,6 +7,7 @@ import { audit } from '../../common/audit';
 import { ProblemError } from '../../common/problem';
 import { DB, ENV, REDIS, STORAGE, type ApiEnv, type Redis } from '../../infra/tokens';
 import type { ObjectStorage } from '../../infra/storage';
+import { blockingConnection } from '../../infra/redis';
 
 // Tenant data export (TEN-05, KVKK/GDPR portability; docs/p7-plan.md §15). Every table that holds the
 // tenant's rows is written as NDJSON and gzipped into object storage; the link is valid for 7 days. Secrets
@@ -60,7 +61,7 @@ export class ExportsService implements OnModuleInit, OnApplicationShutdown {
     if (!this.env.EVENT_CONSUMERS) return;
     this.worker = new Worker(EXPORTS_QUEUE, async (job: Job<{ exportId: string; tenantId: string }>) => {
       await this.run(job.data.tenantId, job.data.exportId);
-    }, { connection: this.redis.duplicate(), concurrency: 1 });
+    }, { connection: blockingConnection(this.redis), concurrency: 1 });
   }
 
   async onApplicationShutdown(): Promise<void> {

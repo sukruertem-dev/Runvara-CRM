@@ -18,7 +18,7 @@ import { ProvisioningService } from '../tenancy/provisioning.service';
 
 export type ProviderRow = {
   id: string; tenant_id: string; kind: 'webhook_ccaas' | 'asterisk_ari'; name: string; base_url: string; account_id: string; api_token_enc: Buffer; webhook_secret_enc: Buffer;
-  previous_secret_enc: Buffer | null; previous_valid_until: string | null; ip_allowlist: string[]; status: 'active' | 'disabled'; last_event_at: string | null;
+  previous_secret_enc: Buffer | null; previous_valid_until: string | null; key_version: number; ip_allowlist: string[]; status: 'active' | 'disabled'; last_event_at: string | null;
   last_test_at: string | null; last_test_ok: boolean | null; last_test_error: string | null; version: number;
   connection_status: 'connected' | 'lost'; last_reconciled_at: string | null; options: Record<string, string>;
 };
@@ -50,7 +50,7 @@ export class TelephonyService {
 
   /** The adapter with its concrete type (the ARI gateway needs the ARI-only commands). */
   async adapterOf(tx: Db, row: ProviderRow): Promise<WebhookCcaasProvider | AsteriskAriProvider> {
-    const { key } = await this.provisioning.tenantKey(tx, row.tenant_id);
+    const { key } = await this.provisioning.tenantKey(tx, row.tenant_id, row.key_version);
     const apiToken = decrypt(key, row.api_token_enc, `telephony:${row.id}:token`).toString();
     const cfg = { baseUrl: row.base_url.endsWith('/') ? row.base_url : `${row.base_url}/`, accountId: row.account_id, apiToken };
     return row.kind === 'asterisk_ari' ? new AsteriskAriProvider(cfg, ariOptions(row)) : new WebhookCcaasProvider(cfg);
@@ -58,7 +58,7 @@ export class TelephonyService {
 
   /** Current secret, plus the previous one while a rotation overlaps. */
   async secrets(tx: Db, row: ProviderRow): Promise<string[]> {
-    const { key } = await this.provisioning.tenantKey(tx, row.tenant_id);
+    const { key } = await this.provisioning.tenantKey(tx, row.tenant_id, row.key_version);
     const out = [decrypt(key, row.webhook_secret_enc, `telephony:${row.id}:secret`).toString()];
     if (row.previous_secret_enc && row.previous_valid_until && new Date(row.previous_valid_until) > new Date()) {
       out.push(decrypt(key, row.previous_secret_enc, `telephony:${row.id}:secret`).toString());
@@ -126,7 +126,7 @@ export class TelephonyService {
     return this.db.withTenant(dbCtx(t), async (tx) => {
       const p = await this.providerRow(tx, id);
       if (body.options && p.kind !== 'asterisk_ari') throw new ProblemError('VALIDATION_FAILED', 'options are for Asterisk ARI providers');
-      const token = body.apiToken === undefined ? p.api_token_enc : encrypt((await this.provisioning.tenantKey(tx, t.tenant.id)).key, body.apiToken, `telephony:${id}:token`);
+      const token = body.apiToken === undefined ? p.api_token_enc : encrypt((await this.provisioning.tenantKey(tx, t.tenant.id, p.key_version)).key, body.apiToken, `telephony:${id}:token`);
       await tx.execute(sql`UPDATE telephony_providers SET name = ${body.name ?? p.name}, base_url = ${body.baseUrl ?? p.base_url}, account_id = ${body.accountId ?? p.account_id},
         api_token_enc = ${token}, ip_allowlist = ARRAY(SELECT jsonb_array_elements_text(${JSON.stringify(body.ipAllowlist ?? p.ip_allowlist)}::jsonb)),
         status = ${body.status ?? p.status}, options = ${JSON.stringify(body.options ?? p.options)}::jsonb, version = version + 1 WHERE id = ${id}`);
@@ -139,7 +139,8 @@ export class TelephonyService {
     this.admin(t);
     return this.db.withTenant(dbCtx(t), async (tx) => {
       const p = await this.providerRow(tx, id);
-      const { key } = await this.provisioning.tenantKey(tx, t.tenant.id);
+      // Under the row's key version, like the previous secret it keeps (and the API token beside it).
+      const { key } = await this.provisioning.tenantKey(tx, t.tenant.id, p.key_version);
       const secret = randomBytes(32).toString('base64url');
       await tx.execute(sql`UPDATE telephony_providers SET previous_secret_enc = ${p.webhook_secret_enc}, previous_valid_until = now() + make_interval(hours => ${SECRET_OVERLAP_HOURS}),
         webhook_secret_enc = ${encrypt(key, secret, `telephony:${id}:secret`)}, version = version + 1 WHERE id = ${id}`);

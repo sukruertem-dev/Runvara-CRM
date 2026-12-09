@@ -14,6 +14,7 @@ import { dbCtx, type TenantRequestContext } from '../../common/request-context';
 import { DB, ENV, REDIS, type ApiEnv, type Redis } from '../../infra/tokens';
 import { eventBackoff } from '../automation/backoff';
 import { ProvisioningService } from '../tenancy/provisioning.service';
+import { blockingConnection } from '../../infra/redis';
 
 export const WEBHOOK_CONSUMER = 'webhooks';
 export const DELIVERY_QUEUE = 'webhook-deliveries';
@@ -22,7 +23,7 @@ const AUTO_DISABLE_AFTER_MS = 24 * 3600 * 1000;
 const ROTATION_GRACE_MS = 24 * 3600 * 1000;
 
 type SubRow = {
-  id: string; name: string; url: string; event_types: string[]; secret_enc: Buffer; previous_secret_enc: Buffer | null; previous_valid_until: string | null;
+  id: string; name: string; url: string; event_types: string[]; secret_enc: Buffer; previous_secret_enc: Buffer | null; previous_valid_until: string | null; key_version: number;
   enabled: boolean; disabled_reason: string | null; first_failure_at: string | null; consecutive_failures: number; created_at: string; created_by: string;
 };
 type DeliveryRow = { id: string; subscription_id: string; event_id: string; event_type: string; status: 'pending' | 'succeeded' | 'failed' | 'dead'; attempts: number; response_status: number | null; error: string | null; latency_ms: number | null; created_at: string; last_attempt_at: string | null };
@@ -150,9 +151,10 @@ export class WebhooksService implements OnApplicationShutdown {
     const secret = `whsec_${randomToken()}`;
     return this.db.withTenant(dbCtx(t), async (tx) => {
       const cur = await this.one(tx, id);
-      const { key, version } = await this.provisioning.tenantKey(tx, t.tenant.id);
+      // Under the row's key version: the previous secret stays in the row and must open with the same key.
+      const { key } = await this.provisioning.tenantKey(tx, t.tenant.id, cur.key_version);
       await tx.execute(sql`UPDATE webhook_subscriptions SET previous_secret_enc = secret_enc, previous_valid_until = ${new Date(Date.now() + ROTATION_GRACE_MS)},
-        secret_enc = ${encrypt(key, secret, `webhook:${cur.id}`)}, key_version = ${version} WHERE id = ${id}`);
+        secret_enc = ${encrypt(key, secret, `webhook:${cur.id}`)} WHERE id = ${id}`);
       await audit(tx, t.tenant.id, { action: 'webhook.secret_rotated', actorId: t.principal.userId, targetType: 'webhook', targetId: id, ip });
       return view(await this.one(tx, id), secret);
     });
@@ -220,7 +222,7 @@ export class WebhooksService implements OnApplicationShutdown {
     this.worker = new Worker(DELIVERY_QUEUE, async (job: Job<DeliveryJob>) => {
       const final = job.attemptsMade + 1 >= (job.opts.attempts ?? DELIVERY_ATTEMPTS);
       await this.deliver(job.data, final);
-    }, { connection: this.redis.duplicate(), concurrency: 16, settings: { backoffStrategy: eventBackoff } });
+    }, { connection: blockingConnection(this.redis), concurrency: 16, settings: { backoffStrategy: eventBackoff } });
     this.worker.on('failed', (job: Job<DeliveryJob> | undefined, err: Error) => { this.log.warn(`delivery ${String(job?.data.deliveryId)} attempt ${String(job?.attemptsMade)}: ${err.message}`); });
   }
 
@@ -234,7 +236,7 @@ export class WebhooksService implements OnApplicationShutdown {
         await tx.execute(sql`UPDATE webhook_deliveries SET status = 'failed', error = 'subscription disabled' WHERE id = ${j.deliveryId}`);
         return null;
       }
-      const { key } = await this.provisioning.tenantKey(tx, j.tenantId);
+      const { key } = await this.provisioning.tenantKey(tx, j.tenantId, s.key_version);
       const secrets = [decrypt(key, s.secret_enc, `webhook:${s.id}`).toString()];
       if (s.previous_secret_enc && s.previous_valid_until && new Date(s.previous_valid_until) > new Date()) secrets.push(decrypt(key, s.previous_secret_enc, `webhook:${s.id}`).toString());
       return { sub: s, secrets };

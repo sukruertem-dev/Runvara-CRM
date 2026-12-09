@@ -24,7 +24,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_ATTEMPTS = 10;
 type RecordingRow = {
   id: string; tenant_id: string; call_id: string | null; provider_id: string; provider_call_id: string; recording_ref: string; duration_sec: number | null; status: 'pending' | 'stored' | 'failed' | 'deleted';
-  storage_key: string | null; mime: string | null; attempts: number; stored_at: string | null; delete_after: string | null;
+  storage_key: string | null; mime: string | null; key_version: number | null; attempts: number; stored_at: string | null; delete_after: string | null;
 };
 const iso = (v: string | null): string | null => (v ? new Date(v).toISOString() : null);
 const b64url = (b: Buffer | string): string => Buffer.from(b).toString('base64url');
@@ -173,7 +173,8 @@ export class RecordingsService {
       if (claims.exp as number < Date.now() / 1000) throw new ProblemError('TOKEN_INVALID', 'the listening link expired');
       const [r] = (await tx.execute<RecordingRow>(sql`SELECT * FROM call_recordings WHERE id = ${id} AND status = 'stored'`)).rows;
       if (!r?.storage_key) throw new ProblemError('NOT_FOUND');
-      return { r, key };
+      // The link is signed with the current key; the audio opens with the key version it was stored under.
+      return { r, key: r.key_version === null ? key : (await this.provisioning.tenantKey(tx, tenantId, r.key_version)).key };
     });
     if (!this.storage || !out.r.storage_key) throw new ProblemError('NOT_FOUND');
     const chunks: Buffer[] = [];

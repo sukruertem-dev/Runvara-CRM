@@ -123,12 +123,14 @@ export class ProvisioningService {
     });
   }
 
-  /** Current tenant DEK (unwrapped in memory only). */
-  async tenantKey(tx: Db, tenantId: string): Promise<{ key: Buffer; version: number }> {
-    const r = await tx.execute<{ version: number; wrapped_dek: Buffer }>(
-      sql`SELECT version, wrapped_dek FROM tenant_keys WHERE retired_at IS NULL ORDER BY version DESC LIMIT 1`);
+  /** The tenant DEK (unwrapped in memory only): the current one for new ciphertext, or the version a stored value
+   *  carries (`key_version`) to read it. Retired versions stay readable until nothing refers to them (P13c §20). */
+  async tenantKey(tx: Db, tenantId: string, version?: number | null): Promise<{ key: Buffer; version: number }> {
+    const r = await tx.execute<{ version: number; wrapped_dek: Buffer }>(version == null
+      ? sql`SELECT version, wrapped_dek FROM tenant_keys WHERE retired_at IS NULL ORDER BY version DESC LIMIT 1`
+      : sql`SELECT version, wrapped_dek FROM tenant_keys WHERE version = ${version}`);
     const row = r.rows[0];
-    if (!row) throw new Error(`tenant ${tenantId} has no active key`);
+    if (!row) throw new Error(`tenant ${tenantId} has no key${version == null ? ' in use' : ` version ${String(version)}`}`);
     return { key: this.keys.unwrapTenantKey(tenantId, row.wrapped_dek), version: row.version };
   }
 }

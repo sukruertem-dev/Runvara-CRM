@@ -11,6 +11,7 @@ import { randomUUID } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 import { AppModule } from './app.module';
 import { toProblem } from './common/problem.filter';
+import { HttpMetrics } from './infra/metrics';
 import type { ApiDeps } from './infra/tokens';
 
 const REQUEST_ID = /^[A-Za-z0-9._-]{8,64}$/;
@@ -41,7 +42,8 @@ export async function createApp(deps: ApiDeps): Promise<NestFastifyApplication> 
     const config = r.config as { authRateLimit?: boolean; rateLimit?: unknown } | undefined;
     if (config?.authRateLimit) config.rateLimit = { max: env.AUTH_RATE_LIMIT_PER_MINUTE, timeWindow: '1 minute' };
   });
-  const app = await NestFactory.create<NestFastifyApplication>(AppModule.forRoot(deps), adapter, {
+  const httpMetrics = new HttpMetrics();
+  const app = await NestFactory.create<NestFastifyApplication>(AppModule.forRoot({ ...deps, httpMetrics }), adapter, {
     // Signed webhooks (telephony, P10a) are verified over the exact bytes received (`req.rawBody`).
     rawBody: true,
     logger: env.LOG_LEVEL === 'silent' ? false : ['error', 'warn'] });
@@ -53,6 +55,12 @@ export async function createApp(deps: ApiDeps): Promise<NestFastifyApplication> 
     (_req, body, done) => { done(null, body); });
 
 
+  // Error rate and latency for GET /metrics; the probes and the scrape itself are not traffic.
+  fastify.addHook('onResponse', (req, reply, done) => {
+    const path = req.url.split('?')[0];
+    if (path !== '/metrics' && path !== '/healthz' && path !== '/readyz') httpMetrics.observe(reply.statusCode, reply.elapsedTime / 1000);
+    done();
+  });
   fastify.addHook('onSend', (req, reply, _payload, done) => {
     void reply.header('x-request-id', req.id);
     done();
@@ -71,7 +79,8 @@ export async function createApp(deps: ApiDeps): Promise<NestFastifyApplication> 
     timeWindow: '1 minute',
     redis: deps.redis,
     nameSpace: 'rl:',
-    skipOnError: false,
+    // A Redis outage does not take the API down: the per-IP limit is capacity protection (P13c §17).
+    skipOnError: true,
     allowList: (req) => req.url === '/healthz' || req.url === '/readyz',
     errorResponseBuilder: (req, ctx) => {
       const { problem } = toProblem({ statusCode: 429, headers: { 'retry-after': String(Math.ceil(ctx.ttl / 1000)) } }, req);

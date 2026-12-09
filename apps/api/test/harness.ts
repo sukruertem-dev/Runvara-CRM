@@ -4,9 +4,10 @@ import type { MailJob } from '@flexa/contracts';
 import { createDb, type DbHandle } from '@flexa/db';
 import { generateTotpCode, TokenSigner } from '@flexa/security';
 import { randomBytes } from 'node:crypto';
-import { Redis } from 'ioredis';
+import type { Redis } from 'ioredis';
 import webpush from 'web-push';
 import { createApp } from '../src/app';
+import { createRedis } from '../src/infra/redis';
 import type { ApiDeps, Mailer } from '../src/infra/tokens';
 
 /** Test double for the mail queue: records jobs so tests can read the links a user would receive. */
@@ -76,7 +77,7 @@ export async function startHarness(overrides: Record<string, string> = {}, deps:
     ...overrides,
   });
   const db = createDb(env.DATABASE_URL, { max: 5 });
-  const redis = new Redis(env.REDIS_URL, { maxRetriesPerRequest: null });
+  const redis = createRedis(env.REDIS_URL, env.REDIS_COMMAND_TIMEOUT_MS);
   await redis.flushall();
   const mailer = new CapturingMailer();
   const app = await createApp({ env, db, redis, mailer, ...deps });
