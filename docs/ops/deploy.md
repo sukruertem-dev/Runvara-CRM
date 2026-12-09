@@ -235,3 +235,6 @@ fx up -d
 - Raporlar için okuma kopyası (ADR-0028). Raporlar birincil veritabanında kendi bağlantı havuzlarıyla çalışır. Bir PostgreSQL okuma kopyası kurulursa API'ye şu ayarlar verilir:
   - `REPORT_DATABASE_URL`: `flexa_app` rolüyle okuma kopyası adresi.
   - İsteğe bağlı: `REPORT_POOL_MAX` (6), `REPORT_STATEMENT_TIMEOUT_MS` (15 000), `REPORT_TENANT_CONCURRENCY` (3), `REPORT_CACHE_SECONDS` (120).
+- Yük ayarları (P13b, `docs/perf/README.md`):
+  - `TELEPHONY_TENANT_CONCURRENCY` (4): bir API sürecinin aynı kiracıdan aynı anda işlediği santral olayı. API havuzu 20 bağlantıdır; bir kiracının patlaması havuzun en çok bu kadarını tutar.
+  - `DATASERVICE_LOOKUP_TIMEOUT_MS` (120): Data Servisi aramasının bütçesi. Aşılırsa santrale 504 ve `Retry-After: 0` döner, santral varsayılan akışına geçer.
