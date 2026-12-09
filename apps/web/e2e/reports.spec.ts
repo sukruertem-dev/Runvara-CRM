@@ -9,6 +9,8 @@ import { api, createWorkspace, loginUi } from './support/accounts';
 test.describe.configure({ timeout: 240_000 });
 
 async function expectNoSeriousA11y(page: Page, label: string): Promise<void> {
+  // The page title arrives with the streamed metadata, after the content: checking before it flagged a missing title.
+  await expect(page).toHaveTitle(/\S/);
   const results = await new AxeBuilder({ page }).analyze();
   const blocking = results.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious');
   expect(blocking.map((v) => `${label} ${v.id}: ${v.help} (${v.nodes.map((n) => n.target.join(' ')).slice(0, 3).join(' | ')})`)).toEqual([]);
