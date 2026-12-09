@@ -20,7 +20,7 @@ import { DB, ENV } from '../../infra/tokens';
 import { syncMentions } from '../records/mentions';
 import { cursorCodec, TaskListService } from '../tasks/task-list.service';
 import { loadFieldDefs, validateCustom } from '../tasks/task-fields';
-import { assertCan, assertWritable, canAssignTo, maskRegistry, maskView, recordPredicate } from '../../common/record-access';
+import { assertCan, assertWritable, canAssignTo, listPredicate, maskRegistry, maskView } from '../../common/record-access';
 import { CRM, crmRegistry, crmScope, crmViewContext, readCrmRow, type CrmDef, type CrmRow, type CrmType } from './crm-objects';
 import { QuotaService } from '../usage/quota.service';
 import { activityRules, hasNextStep } from '../quotes/forecast.service';
@@ -118,7 +118,7 @@ export class CrmService {
       const vc = await crmViewContext(tx, type);
       return aggregate(tx, t, {
         from: def.from,
-        base: [sql`t.deleted_at IS NULL`, await recordPredicate(tx, t, def.shape, 'read')],
+        base: [sql`t.deleted_at IS NULL`, await listPredicate(tx, t, def.shape, 'read')],
         registry: maskRegistry(t, type, crmRegistry(def, vc.defs), def.viewFieldOf),
       }, query);
     });
@@ -134,7 +134,7 @@ export class CrmService {
         from: def.from,
         select: def.select,
         idExpr: sql`t.id`,
-        base: [sql`t.deleted_at IS NULL`, await recordPredicate(tx, t, def.shape, 'read')],
+        base: [sql`t.deleted_at IS NULL`, await listPredicate(tx, t, def.shape, 'read')],
         // Hidden fields cannot be filtered or sorted on (UNKNOWN_FIELD, like a field that does not exist).
         registry: maskRegistry(t, type, crmRegistry(def, vc.defs), def.viewFieldOf),
       }, query);

@@ -30,6 +30,9 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm test
+      # P13b: line and branch coverage of the decision packages; under its floor (docs/quality/coverage-thresholds.json) fails.
+      - name: Coverage (authz, query language, workflow, SLA, security, AI gateway)
+        run: pnpm test:coverage
       # Timing budgets run alone: inside `pnpm test` every package's suite shares the runner's CPU.
       - name: Performance budget (100k-edge dependency cycle check < 1 s)
         run: pnpm --filter @flexa/workflow test:perf

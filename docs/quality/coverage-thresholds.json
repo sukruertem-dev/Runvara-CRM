@@ -1,0 +1,10 @@
+{
+  "packages": {
+    "authz": { "lines": 78, "branches": 93 },
+    "query-lang": { "lines": 97, "branches": 93 },
+    "workflow": { "lines": 98, "branches": 95 },
+    "sla": { "lines": 98, "branches": 94 },
+    "security": { "lines": 90, "branches": 85 },
+    "ai-gateway": { "lines": 90, "branches": 80 }
+  }
+}

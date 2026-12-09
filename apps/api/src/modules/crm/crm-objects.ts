@@ -259,6 +259,7 @@ export const CRM: Readonly<Record<CrmType, CrmDef>> = Object.fromEntries(CRM_TYP
     type,
     resource: d.resource,
     from: d.from,
+    table: d.table,
     queueColumn: type === 'lead' || type === 'case',
     assigneeColumn: false,
     registry: async (tx) => ({ ...d.baseRegistry, ...customFieldRegistry(await loadFieldDefs(tx, type), 't') }),

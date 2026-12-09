@@ -12,6 +12,7 @@
     "lint": "turbo run lint && eslint scripts",
     "test": "turbo run test",
     "test:int": "turbo run test:int --concurrency=1",
+    "test:coverage": "node scripts/coverage.mjs --write docs/quality/coverage.md",
     "e2e": "pnpm --filter @flexa/web e2e",
     "demo:ai": "node scripts/ai-demo.mjs",
     "check": "node scripts/contrast-report.mjs && node scripts/check-permission-matrix.mjs && node scripts/check-module-catalog.mjs && node scripts/check-dataservice-contract.mjs && node scripts/check-ai-eval.mjs && node scripts/check-secrets.mjs",

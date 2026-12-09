@@ -1,5 +1,29 @@
 # İlerleme
 
+## P13b — F8 + G10: performans ve yük · 2026-12-09 · ✅ (CI PR'da çalışacak)
+
+> `docs/p13-plan.md` (P13b). Sırada P13c (dayanıklılık ve işletim).
+
+### Yapılanlar
+- **CRM ölçeği:** 500 kişi, 20 bin firma, 20 bin fırsat ve 100 bin görevle ölçüldü.
+  - Kapsam: Admin, Yönetici, temsilci ve kuralla geniş gören temsilci; görev, firma ve fırsat listeleri ile yönetici paneli.
+  - Bulgu: kapsamlı kullanıcının görev listesi p95 450–670 ms idi; liste predicate'i indeksle sürülen biçime geçti (B185). Şimdi hepsi p95 < 100 ms.
+  - Rapor uygulamanın gönderdiği sorgunun `EXPLAIN ANALYZE` planını içerir.
+- **Çağrı olay yükü:** 250 çağrı ve 1000 imzalı olay, 20 çağrı aynı anda; komşu kiracı ayrıca ölçüldü.
+  - Kayıp, tekrar ve kiracılar arası eşleşme yok.
+  - Bulgu: komşunun p95'i 417 ms idi. Kiracı başına eşzamanlılık sınırı ve seyrek sağlayıcı yazımıyla 85 ms (B186).
+- **Eksik indeks:** 37 yabancı anahtar indeksi eklendi (`0038`); kural testle korunur (B187).
+- **Kapsam:** `pnpm test:coverage`, karar paketlerinde eşikli kapı ve CI adımı (B188).
+- **Kararlılık:** Data Servisi arama bütçesi ortam ayarı oldu (`DATASERVICE_LOOKUP_TIMEOUT_MS`). Tam koşuda takılan test kendi bütçesini genişletir.
+- **Gece performansı:** `.github/workflows/perf.yml`, tablolar artifact olarak saklanır. Dizin: `docs/perf/README.md`.
+
+### Testler
+- Performans:
+  - `crm-scale.perf.test.ts` (20 senaryo + geniş kural);
+  - `telephony-load.perf.test.ts`.
+- DB: `foreign-key-indexes.int.test.ts` (2 test).
+- Birim: `keyed-limiter.test.ts` (2 test).
+
 ## P13a — F8 + G10: güvenlik ve penetrasyon · 2026-12-01 · ✅ (CI PR'da çalışacak)
 
 > `docs/p13-plan.md` (P13a). P13'ün ilk adımı; sırada P13b (performans ve yük).

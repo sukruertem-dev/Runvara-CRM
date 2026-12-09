@@ -14,10 +14,14 @@ import { Client, PASSWORD, signupAndLogin, startHarness, uniq, type Harness, typ
 // (DS-05), dialer list export with consent and do-not-call (DS-06, AC-G7-5), rate limit and the access log (DS-08),
 // and the contract: every answer matches the published schema and every route is documented (DS-09).
 
+const BUDGET_MS = 600;
+const SLOW_MS = BUDGET_MS + 300;
 let h: Harness;
 let relay: Relay;
 beforeAll(async () => {
-  h = await startHarness();
+  // The 120 ms production budget is widened here: a full parallel run would otherwise time out ordinary lookups.
+  // The timeout tests below slow the lookup well past this budget.
+  h = await startHarness({ DATASERVICE_LOOKUP_TIMEOUT_MS: String(BUDGET_MS) });
   relay = createRelay(process.env.TEST_RELAY_DATABASE_URL!);
 });
 afterAll(async () => {
@@ -154,11 +158,11 @@ describe('lookup and routing (DS-01/02/04/07, SCN-20)', () => {
     // Scope: a lookup client may not route or export.
     expect(code(await get(b2c.key, `${DS}/routing?phone=${encodeURIComponent(phone)}`))).toBe('DS_SCOPE');
 
-    // Past the 120 ms budget the PBX is told to go on (504, Retry-After: 0).
+    // Past the budget the PBX is told to go on (504, Retry-After: 0).
     // A slow database, as seen by the lookup (its private query step is replaced for the duration).
     const lookup: { compute: (...a: unknown[]) => Promise<unknown> } = h.app.get<DsLookupService, { compute: (...a: unknown[]) => Promise<unknown> }>(DsLookupService);
     const real = lookup.compute.bind(lookup);
-    lookup.compute = async (...args: unknown[]) => { await new Promise((r) => setTimeout(r, 300)); return real(...args); };
+    lookup.compute = async (...args: unknown[]) => { await new Promise((r) => setTimeout(r, SLOW_MS)); return real(...args); };
     try {
       const slow = await get(b2c.key, `${DS}/lookup?phone=${encodeURIComponent(mobile())}`);
       expect(slow.status).toBe(504);
@@ -171,12 +175,12 @@ describe('lookup and routing (DS-01/02/04/07, SCN-20)', () => {
     const svc = h.app.get(DsLookupService);
     svc.forgetTenant(a.tenantId);
     const meta = svc.tenantMeta.bind(svc);
-    svc.tenantMeta = async (id: string) => { await new Promise((r) => setTimeout(r, 300)); return meta(id); };
+    svc.tenantMeta = async (id: string) => { await new Promise((r) => setTimeout(r, SLOW_MS)); return meta(id); };
     try {
       const t0 = performance.now();
       const slowMeta = await get(b2c.key, `${DS}/lookup?phone=${encodeURIComponent(phone)}`);
       expect(slowMeta.status).toBe(504);
-      expect(performance.now() - t0).toBeLessThan(290);
+      expect(performance.now() - t0).toBeLessThan(SLOW_MS - 10);
     } finally {
       svc.tenantMeta = meta;
     }

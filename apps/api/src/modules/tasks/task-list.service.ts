@@ -8,7 +8,7 @@ import { uuidArray } from '../../common/record-access';
 import { dbCtx, type TenantRequestContext } from '../../common/request-context';
 import { DB, ENV } from '../../infra/tokens';
 import { taskRegistry } from './task-fields';
-import { hydrate, TASK_SELECT, taskReadPredicate, toView, TasksService, type TaskRow } from './tasks.service';
+import { hydrate, TASK_SELECT, taskListPredicate, taskReadPredicate, toView, TasksService, type TaskRow } from './tasks.service';
 
 export type { ListQuery } from '../../common/keyset-list';
 
@@ -55,7 +55,7 @@ export class TaskListService {
       const vc = await this.tasks.viewContext(tx);
       return aggregate(tx, t, {
         from: sql`tasks t JOIN statuses s ON s.tenant_id = t.tenant_id AND s.id = t.status_id`,
-        base: [sql`t.deleted_at IS NULL`, await taskReadPredicate(tx, t)],
+        base: [sql`t.deleted_at IS NULL`, await taskListPredicate(tx, t)],
         registry: taskRegistry(vc.defs),
       }, query);
     });
@@ -72,7 +72,7 @@ export class TaskListService {
         from: sql`tasks t JOIN statuses s ON s.tenant_id = t.tenant_id AND s.id = t.status_id`,
         select: TASK_SELECT,
         idExpr: sql`t.id`,
-        base: [sql`t.deleted_at IS NULL`, await taskReadPredicate(tx, t), ...extra],
+        base: [sql`t.deleted_at IS NULL`, await taskListPredicate(tx, t), ...extra],
         registry: taskRegistry(vc.defs),
       }, query);
       return {

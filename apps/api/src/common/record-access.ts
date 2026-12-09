@@ -52,6 +52,8 @@ export interface RecordShape {
   resource: RecordResource;
   /** FROM clause with the record table aliased `t` (plus joins the RQL registry relies on). */
   from: SQL;
+  /** The record table itself (lists select visible ids from it, see visibleIds). */
+  table: string;
   /** Has `queue_id` (queue scope applies; for tasks queue ownership also counts as own). */
   queueColumn: boolean;
   /** Has `assignee_user_id` (counts as own). */
@@ -89,38 +91,74 @@ async function rulePredicate(tx: Db, t: TenantRequestContext, shape: RecordShape
   return compiled;
 }
 
-/** SQL predicate on alias `t`: may the caller perform `action` on the row? (segment and tenant are RLS's job). */
-export async function recordPredicate(tx: Db, t: TenantRequestContext, shape: RecordShape, action: RecordAction): Promise<SQL> {
+/** The terms of the record-level answer: everything (`all`), or the rows any term matches. `keyed` terms each match
+ *  through an index of their own (owner, creator, assignee, queue, team, hierarchy, direct shares); `rules` are
+ *  sharing-rule criteria, which may match most of the table. */
+export interface RecordTerms {
+  all: boolean;
+  keyed: SQL[];
+  rules: SQL[];
+}
+
+export async function recordTerms(tx: Db, t: TenantRequestContext, shape: RecordShape, action: RecordAction): Promise<RecordTerms> {
   const scope = recordScope(t.authz, action, shape.resource);
-  if (scope.kind === 'none') return sql`FALSE`;
-  if (scope.kind === 'all') return sql`TRUE`;
+  if (scope.kind === 'none') return { all: false, keyed: [], rules: [] };
+  if (scope.kind === 'all') return { all: true, keyed: [], rules: [] };
   const a = t.access;
   const me = t.principal.userId;
-  const terms: SQL[] = [];
+  const keyed: SQL[] = [];
+  const rules: SQL[] = [];
   if (scope.own) { // also set for `team` and `queue` grants, which include own records
-    terms.push(sql`t.owner_user_id = ${me}`, sql`t.created_by = ${me}`);
-    if (shape.assigneeColumn) terms.push(sql`t.assignee_user_id = ${me}`);
+    keyed.push(sql`t.owner_user_id = ${me}`, sql`t.created_by = ${me}`);
+    if (shape.assigneeColumn) keyed.push(sql`t.assignee_user_id = ${me}`);
     // A task owned by a work queue the user belongs to is the user's own work (ADR-0004 §2).
-    if (shape.type === 'task' && a.queueIds.length) terms.push(sql`t.queue_id = ANY(${uuidArray(a.queueIds)})`);
+    if (shape.type === 'task' && a.queueIds.length) keyed.push(sql`t.queue_id = ANY(${uuidArray(a.queueIds)})`);
   }
-  if (scope.queue && shape.queueColumn && a.queueIds.length) terms.push(sql`t.queue_id = ANY(${uuidArray(a.queueIds)})`);
-  if (scope.team && a.teamMemberIds.length) terms.push(sql`t.owner_user_id = ANY(${uuidArray(a.teamMemberIds)})`);
-  if (WIDENED_BY_HIERARCHY.has(action) && a.subordinateUserIds.length) terms.push(sql`t.owner_user_id = ANY(${uuidArray(a.subordinateUserIds)})`);
+  if (scope.queue && shape.queueColumn && a.queueIds.length) keyed.push(sql`t.queue_id = ANY(${uuidArray(a.queueIds)})`);
+  if (scope.team && a.teamMemberIds.length) keyed.push(sql`t.owner_user_id = ANY(${uuidArray(a.teamMemberIds)})`);
+  if (WIDENED_BY_HIERARCHY.has(action) && a.subordinateUserIds.length) keyed.push(sql`t.owner_user_id = ANY(${uuidArray(a.subordinateUserIds)})`);
   if (WIDENED_BY_SHARING.has(action)) {
     const owd = a.owd[shape.type] ?? 'private';
-    if (owd === 'read_write' || (owd === 'read' && action === 'read')) return sql`TRUE`;
+    if (owd === 'read_write' || (owd === 'read' && action === 'read')) return { all: true, keyed: [], rules: [] };
     const edit = action === 'update' ? sql` AND rs.access = 'edit'` : sql``;
     const grantee = a.teamIds.length
       ? sql`((rs.grantee_type = 'user' AND rs.grantee_id = ${me}) OR (rs.grantee_type = 'team' AND rs.grantee_id = ANY(${uuidArray(a.teamIds)})))`
       : sql`(rs.grantee_type = 'user' AND rs.grantee_id = ${me})`;
-    terms.push(sql`EXISTS (SELECT 1 FROM record_shares rs WHERE rs.record_type = ${shape.type} AND rs.record_id = t.id AND ${grantee}${edit})`);
+    keyed.push(sql`EXISTS (SELECT 1 FROM record_shares rs WHERE rs.record_type = ${shape.type} AND rs.record_id = t.id AND ${grantee}${edit})`);
     for (const rule of a.rules) {
       if (rule.resourceType !== shape.type || (action === 'update' && rule.access !== 'edit')) continue;
       const p = await rulePredicate(tx, t, shape, rule);
-      if (p) terms.push(sql`(${p})`);
+      if (p) rules.push(sql`(${p})`);
     }
   }
-  return or(terms);
+  return { all: false, keyed, rules };
+}
+
+/** SQL predicate on alias `t`: may the caller perform `action` on the row? (segment and tenant are RLS's job). */
+export async function recordPredicate(tx: Db, t: TenantRequestContext, shape: RecordShape, action: RecordAction): Promise<SQL> {
+  const terms = await recordTerms(tx, t, shape, action);
+  return terms.all ? sql`TRUE` : or([...terms.keyed, ...terms.rules]);
+}
+
+/**
+ * The same answer for live rows (`deleted_at IS NULL`), shaped for lists (P13b, docs/perf/p13-crm-scale.md). As one
+ * OR, the planner walks the list's sort index and tests every row against every term: a sales rep who owns 200 of
+ * 100 000 tasks pays for 25 000 rows. Here each keyed term selects ids through its own index and the union is
+ * joined; sharing-rule criteria stay a filter, so a rule that matches most rows keeps the walk short.
+ */
+export function visibleIds(table: string, terms: RecordTerms): SQL {
+  if (terms.all) return sql`TRUE`;
+  const parts: SQL[] = [];
+  if (terms.keyed.length) {
+    const arms = terms.keyed.map((k) => sql`SELECT t.id FROM ${sql.identifier(table)} t WHERE t.deleted_at IS NULL AND ${k}`);
+    parts.push(sql`t.id IN (${sql.join(arms, sql` UNION ALL `)})`);
+  }
+  return or([...parts, ...terms.rules]);
+}
+
+/** recordPredicate for a list of live rows (see visibleIds). */
+export async function listPredicate(tx: Db, t: TenantRequestContext, shape: RecordShape, action: RecordAction): Promise<SQL> {
+  return visibleIds(shape.table, await recordTerms(tx, t, shape, action));
 }
 
 /** Throws 403 unless the (already visible) record `id` allows `action`. */
