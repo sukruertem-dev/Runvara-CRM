@@ -1,0 +1,23 @@
+# Değişiklikler
+
+Biçim: [Keep a Changelog](https://keepachangelog.com/). Sürümleme: [SemVer](https://semver.org/). Ürün sürümü kök `package.json` içindedir.
+
+## [1.0.0]
+İlk sürüm. Kurulum ve var olan çalışma alanlarının geçişi: [`docs/release/1.0.0.md`](docs/release/1.0.0.md).
+
+### Eklendi
+- **Çekirdek:** çok kiracılı yapı (RLS), roller, segmentler, ekipler, görevler, iş akışları, özel alanlar, tekrar, kayıtlı görünümler.
+- **CRM:** firma, kişi, aday, fırsat, talep, zaman çizelgesi, birleştirme, içe ve dışa aktarma.
+- **B2B satış:** teklif ve sürümleri, iskonto onayı, sözleşme, sipariş, tahmin, hedefler.
+- **B2C satış:** müşteri profili, rıza kayıtları, sipariş, iade, kampanya ve kupon, RFM.
+- **Çağrı merkezi:** Asterisk ve webhook santralleri, ekran açma, sonuç kodları, geri arama, ses kaydı, canlı izleme, wallboard, dialer kampanyaları, kalite değerlendirme, Data Servisi.
+- **Otomasyon:** kurallar, SLA ve çalışma takvimi, webhook, API anahtarları.
+- **Raporlar:** hazır raporlar, rapor oluşturucu, zamanlanmış gönderim, yönetici paneli.
+- **AI asistan:** özet, rapor ve soru-yanıt; model olmadan da çalışan yedek yanıtlar; yanıt denetimi.
+- **Platform:** modül ve plan yönetimi, katmanlı yapılandırma, sektör şablonları, marka, SSO (OIDC ve SAML), iki adımlı doğrulama, operatör konsolu, kişisel veri dışa aktarma ve silme.
+- **İşletim:** üretim Compose, yedek ve yedek denetimi, metrikler, alarm kuralları, runbook.
+- **Demo:** `pnpm demo` üç örnek çalışma alanı kurar, `pnpm demo:call` canlı gelen arama oynatır.
+- **Belgeler:** rol kılavuzları, geliştirici kılavuzu, santral kılavuzları, API koleksiyonu, yol haritası.
+
+### Düzeltildi
+- SLA denetiminin son başarı metriği aynı kuyruktaki başka işleri de sayıyordu; yalnız SLA denetimi durursa alarm çalmıyordu.

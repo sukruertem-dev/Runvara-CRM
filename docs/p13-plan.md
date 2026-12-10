@@ -256,3 +256,53 @@ Hedef davranış:
 | Kiracı DEK döndürme sırları kaybetmez; eski kayıtlar okunur | `tenant-key-rotation.int.test.ts` |
 | Metrikler kiracı verisi sızdırmaz, token ister | `metrics.int.test.ts` |
 | Runbook ve gözlemlenebilirlik belgeleri | `docs/ops/runbook.md`, `docs/ops/observability.md` |
+
+# P13d — Belgeler ve sürüm
+
+Gereksinimler:
+- Faz 8: eksik E2E senaryoları, belge seti (README, mimari, API koleksiyonu, geliştirici ve kullanıcı kılavuzu), tek komutla demo, sürüm hazırlığı, `docs/roadmap.md`, 15 dakikada kurulum;
+- G10: rol kılavuzları, santral entegrasyon kılavuzu, hukuk gözden geçirme listesi, karma demo (Matris B kişileri, canlı arama akışı, modül farkı), sürüm notları ve mevcut tenant'lar için geçiş planı.
+
+## 24. Mevcut durum
+- **Var olanlar:** Yönetici, rapor, içe aktarma, dialer ve QA kılavuzları; Asterisk ve Data Servisi belgeleri; runbook; üretim Compose; AI demosu; KVKK ve hukuk listeleri (`compliance-checklist.md`, `ai/legal-checklist.md`).
+- **Eksikler:**
+  - demo kişileri Matris B'ye uymuyor, demo B2C siparişi ve çağrı içermiyor;
+  - canlı arama akışı yalnızca testlerde oynatılıyor;
+  - "talep → SLA ihlali → eskalasyon" ve "görev → iş akışı → tekrar" uçtan uca arayüz testi yok;
+  - README ve mimari belgesi P1 ve Faz 0 durumunu anlatıyor;
+  - Admin, çağrı temsilcisi, genel kullanıcı ve geliştirici kılavuzu, genel webhook santral kılavuzu, API koleksiyonu, CHANGELOG, sürüm notu ve yol haritası yok.
+
+## 25. Demo
+- **`pnpm demo`:** Compose yığınını açar ve üç çalışma alanı kurar. Hepsi API üzerinden tohumlanır; doğrulama, yetki ve RLS gerçek trafikteki gibidir.
+  - **Karma:** B2B, B2C ve çağrı merkezi; Matris B'nin on kişisi rol, segment, ekip ve dahilileriyle.
+  - **Kurumsal:** yalnız B2B, çağrı merkezi kapalı.
+  - **Mağaza:** yalnız B2C, çağrı merkezi açık.
+- **`pnpm demo:call`:** sahte santral, karma çalışma alanına canlı bir gelen arama oynatır; temsilcinin ekranı açılır.
+  - Olaylar çalışan API'nin imzalı webhook ucuna gider.
+  - Sahte santral yalnızca adresi `http://demo-pbx:4700/` olan sağlayıcıları oynatır; bu adresi yalnızca demo tohumu yazar.
+- Var olan `pnpm demo:ai` değişmez.
+
+## 26. Eksik uçtan uca testler
+- Talep: SLA politikası, ihlal, eskalasyon kuralı, yöneticiye bildirim, atama, ana sayfadaki SLA kartında ihlal (kayıt ekranında rozet yoktur: `docs/roadmap.md`).
+- Görev: iş akışı adımlarıyla kapanış, tekrar kuralının sıradaki görevi açması.
+
+## 27. Belgeler
+- README, mimari belgesi (gerçekleşen yapı), geliştirici kılavuzu.
+- Admin, çağrı temsilcisi ve genel kullanıcı kılavuzu; genel webhook santral kılavuzu.
+- API koleksiyonu: OpenAPI belgesinden üretilen Postman koleksiyonu (Bruno da içe aktarır). Katalog değişince CI kontrolü kırılır.
+- `docs/roadmap.md`: bilinen sınırlar ve sonraki işler.
+
+## 28. Sürüm
+- 1.0.0: bütün paketler ve API sürümü tek yerden denetlenir.
+- `CHANGELOG.md`, `docs/release/1.0.0.md` (sürüm notu, kurulum, var olan tenant'ların yeni modüllere geçiş planı).
+- Etiketleme ve yayın kullanıcı kararıdır; PR birleşince yapılır.
+
+## 29. Kabul (P13d)
+| Kriter | Kanıt |
+|---|---|
+| Demo tenant'lar tek komutla ayağa kalkar; modül farkı ve Matris B kapsamı doğrudur | `demo.int.test.ts`, yerel `pnpm demo` |
+| Canlı arama akışı demoda oynar | `demo.int.test.ts`, yerel `pnpm demo:call` |
+| Faz 8'in E2E senaryoları yeşil | `service.spec.ts` ve var olan paket |
+| API koleksiyonu katalogla aynı | `scripts/api-collection.mjs` (`pnpm check`) |
+| README adımlarıyla sıfırdan kurulum 15 dakikadan kısa | ölçüm, `docs/release/1.0.0.md` |
+| Bilinen sınırlar ve yol haritası | `docs/roadmap.md` |

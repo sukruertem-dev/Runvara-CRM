@@ -8,14 +8,17 @@ import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fa
 import { buildOpenApiDocument } from '@flexa/contracts';
 import scalar from '@scalar/fastify-api-reference';
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import type { IncomingMessage } from 'node:http';
+import { resolve } from 'node:path';
 import { AppModule } from './app.module';
 import { toProblem } from './common/problem.filter';
 import { HttpMetrics } from './infra/metrics';
 import type { ApiDeps } from './infra/tokens';
 
 const REQUEST_ID = /^[A-Za-z0-9._-]{8,64}$/;
-export const API_VERSION = '0.1.0';
+/** The product version (scripts/check-version.mjs keeps every package equal). */
+export const API_VERSION = (JSON.parse(readFileSync(resolve(__dirname, '../package.json'), 'utf8')) as { version: string }).version;
 
 export async function createApp(deps: ApiDeps): Promise<NestFastifyApplication> {
   const { env } = deps;
