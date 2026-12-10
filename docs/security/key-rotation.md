@@ -29,7 +29,7 @@ Döndürme yalnızca **sarmayı** değiştirir: DEK'ler aynı kalır, onlarla ş
    - Herhangi bir satır iki anahtarla da açılamazsa hiçbir şey değişmez (geri alınır); bu bir olaydır, inceleyin.
 4. **Doğrulayın:** ikinci bir çalıştırma "0 yeniden sarıldı" demeli. Bir TOTP girişi ve bir webhook sırrı yenileme denenir.
 5. **Eski anahtarı kaldırın:** `FLEXA_MASTER_KEY_PREVIOUS` boş bırakılır ve yeniden dağıtılır. Eski anahtarı sır kasasından silin.
-6. **Yedekler:** eski anahtarla alınmış veritabanı yedekleri eski anahtarla açılır. Yedeklerin saklama süresi boyunca eski anahtarı ayrı ve kilitli tutun ya da yedekleri yenileyin (P13c).
+6. **Yedekler:** eski anahtarla alınmış veritabanı yedekleri eski anahtarla açılır. Yedeklerin saklama süresi boyunca eski anahtarı ayrı ve kilitli tutun ya da yedekleri yenileyin. Bir yedeğin hangi anahtarla açıldığını yedek tatbikatı söyler (`infra/backup/restore-check.sh`, `docs/ops/runbook.md`).
 
 ## Kanıt
 `apps/api/test/key-rotation.int.test.ts` şu adımları doğrular:
@@ -42,4 +42,39 @@ Döndürme yalnızca **sarmayı** değiştirir: DEK'ler aynı kalır, onlarla ş
 `packages/security/src/security.test.ts` anahtar halkasını birim düzeyinde sınar.
 
 ## Kiracı veri anahtarı (DEK) döndürme
-DEK'ler sürümlüdür (`tenant_keys.version`, `retired_at`). Bir kiracının DEK'ini döndürmek için o DEK ile şifreli sırların yeni sürüme taşınması gerekir: webhook, SSO, telefoni ve kayıtlar. Bu, P13c'deki operasyon araçlarıyla ele alınır (B183).
+DEK'ler sürümlüdür (`tenant_keys.version`, `retired_at`). Her şifreli değer yazıldığı sürümü taşır (`key_version`) ve o sürümle okunur. Emekli sürüm yeni şifrelemede kullanılmaz, okunabilir kalır (P13c, B189).
+
+### Ne zaman
+- Bir kiracının anahtarının ya da sırlarının açığa çıktığından şüphelenildiğinde: o kiracı için hemen.
+- KEK sızıntısında: önce KEK, sonra bütün kiracılar (`--all`).
+- Plan dahilinde: yılda bir, KEK döndürmesinden sonra.
+
+### Adımlar
+1. **Yedek alın** (`infra/backup/pg-backup.sh`).
+2. **Döndürmeyi çalıştırın** (sahip bağlantısı, kiracı başına tek transaction):
+   ```powershell
+   docker compose -f docker-compose.prod.yml run --rm -e FLEXA_MASTER_KEY migrate node node_modules/@flexa/db/dist/cli.js rotate-tenant-key <kiracı-kimliği>
+   ```
+   Bütün kiracılar için kimlik yerine `--all` yazılır. KEK döndürmesi sürüyorsa `-e FLEXA_MASTER_KEY_PREVIOUS` de verilir.
+   - Yeni sürüm üretilir.
+   - Webhook imza sırları (güncel ve önceki), OIDC istemci sırları, santral API token'ları ve webhook sırları yeni sürüme taşınır.
+   - Eski sürümler emekliye ayrılır.
+   - Bir satır açılamazsa o kiracı için hiçbir şey değişmez (geri alınır); bu bir olaydır, inceleyin.
+   - Kesintisizdir: döndürme sırasında okuyan istek, satırın taşıdığı sürümle okur.
+3. **Doğrulayın:**
+   - çıktıda kiracı başına yeni sürüm, taşınan sır sayısı ve emekliye ayrılan sürüm sayısı yazar;
+   - santral bağlantı testi (`POST /v1/telephony/providers/{id}/test`) ve bir webhook teslimatı denenir.
+4. **Sırların kendisi sızdıysa:** DEK döndürmesi şifrelemeyi yeniler, sırların değerini değiştirmez. Kiracı Admin'i webhook ve santral sırlarını yeniler (`rotate-secret`), OIDC istemci sırrını kimlik sağlayıcısında değiştirir.
+
+### Kayıtlar
+Çağrı kayıtları büyük nesnelerdir. Yeniden şifrelenmezler, yazıldıkları sürümle okunurlar. Bu nedenle emekli sürümler silinmez. Kaydın saklama süresi dolunca (`delete_after`) nesne silinir; o sürüme bağlı başka değer kalmaz.
+
+### Kanıt
+`apps/api/test/tenant-key-rotation.int.test.ts`:
+- sırların hepsi yeni sürüme taşınır;
+- santral imzalı geri çağrısı kabul edilir, bağlantı testi geçer;
+- OIDC sırrı okunur;
+- webhook sırları açılır;
+- eski sürümle saklanmış kayıt dinlenir;
+- döndürmeden sonraki yazmalar tutarlıdır;
+- ikinci döndürme çalışır.

@@ -32,3 +32,4 @@ Biçim: Bağlam → Karar → Alternatifler → Sonuçlar. Durum: Önerildi / Ka
 | [0026](0026-workflow-duzenleme-yerinde-surum-ve-esleme.md) | Workflow düzenleme: yerinde sürüm ve durum eşleme | Kabul edildi | P6c (ADR-0019'u kısmen değiştirir) |
 | [0027](0027-asterisk-ari-gecidi-api-surecinde.md) | Asterisk ARI ağ geçidi API sürecinde, sağlayıcı başına kira ile | Kabul edildi | P10c (ADR-0015 §1'i kısmen değiştirir) |
 | [0028](0028-rapor-okuma-modeli.md) | Rapor okuma modeli: ayrı havuz, özet tablo, yetki kapsamlı motor | Kabul edildi | P11b |
+| [0029](0029-bagimlilik-kesintisi-ve-ileri-yonlu-goc.md) | Bağımlılık kesintisinde davranış ve ileri yönlü göçler | Kabul edildi | P13c (ADR-0009 hız sınırını kısmen değiştirir) |

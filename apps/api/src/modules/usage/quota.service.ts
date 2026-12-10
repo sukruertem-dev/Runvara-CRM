@@ -7,6 +7,7 @@ import { ProblemError } from '../../common/problem';
 import type { TenantRequestContext } from '../../common/request-context';
 import { DB, ENV, MAILER, REDIS, type ApiEnv, type Mailer, type Redis } from '../../infra/tokens';
 import { measure } from './measure';
+import { openOnOutage } from '../../common/dependency';
 
 // Quota enforcement (TEN-09, ADR-0014 §3). 80 % warns, 100 % refuses new invitations and uploads (`soft`
 // checks), 120 % refuses record creation (`hard` checks). Reads and exports are never checked. Each level is
@@ -35,15 +36,16 @@ export class QuotaService {
   async assert(tx: Db, t: TenantRequestContext, dimension: QuotaDimension, increment: number, check: 'soft' | 'hard'): Promise<void> {
     const limit = t.plan.limits[dimension];
     const cacheKey = `quota:${t.tenant.id}:records`;
+    // The records count in Redis is a cache: without Redis the count is measured in the database and the write goes on.
     if (dimension === 'records') {
-      const cached = await this.redis.get(cacheKey);
+      const cached = await openOnOutage(this.redis.get(cacheKey), null);
       if (cached !== null && Number(cached) + increment < Math.floor(limit * QUOTA_THRESHOLDS.warning)) {
-        await this.redis.incrby(cacheKey, increment);
+        await openOnOutage(this.redis.incrby(cacheKey, increment), 0);
         return;
       }
     }
     const used = await measure(tx, this.redis, t.tenant.id, dimension);
-    if (dimension === 'records') await this.redis.set(cacheKey, String(used + increment), 'EX', RECORDS_CACHE_SECONDS);
+    if (dimension === 'records') await openOnOutage(this.redis.set(cacheKey, String(used + increment), 'EX', RECORDS_CACHE_SECONDS), null);
     if (!quotaAllows(used, limit, increment, check)) {
       throw new ProblemError('QUOTA_EXCEEDED', `${dimension} quota exceeded`, { dimension, used, limit });
     }

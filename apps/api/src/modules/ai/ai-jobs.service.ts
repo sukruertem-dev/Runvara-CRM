@@ -14,6 +14,7 @@ import { fairProcessor, TenantSemaphore } from '../automation/fairness';
 import { AiService, authzHash } from './ai.service';
 import { AiCollector } from './collector';
 import { AiSummaryService } from './summary.service';
+import { blockingConnection } from '../../infra/redis';
 
 // The AI job queue (AIP-07, docs/p12-plan.md §5): a person's request goes before scheduled work, a tenant cannot take
 // every worker (fairness slots), and a job carries ids only — the worker rebuilds the person's context and gathers the
@@ -83,7 +84,7 @@ export class AiJobsService implements OnModuleInit, OnModuleDestroy {
   startWorker(): void {
     if (this.worker) return;
     const processor = fairProcessor<Data>(this.fair, (d) => d.tenantId, (job: Job<Data>) => this.process(job.data));
-    this.worker = new Worker<Data>(AI_QUEUE, processor, { connection: this.redis.duplicate(), concurrency: 4 });
+    this.worker = new Worker<Data>(AI_QUEUE, processor, { connection: blockingConnection(this.redis), concurrency: 4 });
     this.worker.on('failed', (job, err) => { this.log.warn(`AI job ${String(job?.id)} failed: ${err.message}`); });
   }
 

@@ -84,6 +84,10 @@ export const apiEnvSchema = commonEnvSchema.extend({
   /** AI requests one person may start in a minute. */
   AI_USER_RPM: z.coerce.number().int().min(1).max(600).default(20),
   /** Scales every plan's API rate (operations knob; 1 = the plan as sold). */
+  // P13c §21: GET /metrics answers only with this bearer token (unset: the endpoint does not exist).
+  METRICS_TOKEN: blank(z.string().min(32)),
+  // P13c: a request-path Redis command fails after this instead of waiting for ever during an outage.
+  REDIS_COMMAND_TIMEOUT_MS: z.coerce.number().int().min(100).max(10_000).default(1000),
   TENANT_RATE_LIMIT_MULTIPLIER: z.coerce.number().positive().max(1000).default(1),
   /** Development/test only: webhook deliveries may target http://localhost receivers. */
   EGRESS_ALLOW_INSECURE_LOCALHOST: bool.default(false),
@@ -118,6 +122,13 @@ export const workerEnvSchema = commonEnvSchema.extend({
 
 export const migrateEnvSchema = z.object({
   DATABASE_OWNER_URL: z.url({ protocol: /^postgres(ql)?$/ }),
+});
+
+/** `node dist/cli.js rotate-tenant-key`: the master key that wraps the tenant keys (and the previous one, if a
+ *  master key rotation is in progress). */
+export const tenantKeyEnvSchema = migrateEnvSchema.extend({
+  FLEXA_MASTER_KEY: base64Key32,
+  FLEXA_MASTER_KEY_PREVIOUS: z.union([base64Key32, z.literal('')]).optional(),
 });
 
 /** `node dist/cli.js rotate-master-key`: the new key and the one it replaces. */

@@ -137,6 +137,8 @@ services:
       TRUST_PROXY: "true"
       RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-600}
       AUTH_RATE_LIMIT_PER_MINUTE: ${AUTH_RATE_LIMIT_PER_MINUTE:-20}
+      # GET /metrics for Prometheus (docs/ops/observability.md); empty: the endpoint does not exist.
+      METRICS_TOKEN: ${METRICS_TOKEN:-}
       S3_ENDPOINT: http://s3:8333
       S3_PUBLIC_ENDPOINT: https://files.${FLEXA_DOMAIN}
       S3_BUCKET: flexa

@@ -1,0 +1,97 @@
+# Prometheus alert rules for Flexa (P13c, docs/ops/observability.md). Scrape GET /metrics of every API process on the
+# internal network with `authorization: Bearer <METRICS_TOKEN>`; the job is named `flexa-api` below.
+# delta(), not increase(): these series are gauges that also go down.
+# Thresholds are starting points for one server; tune them after a few weeks of real traffic.
+groups:
+  - name: flexa-availability
+    rules:
+      - alert: FlexaApiDown
+        expr: up{job="flexa-api"} == 0
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: The API does not answer the metrics scrape.
+          runbook: docs/ops/runbook.md#api-yanıt-vermiyor
+      - alert: FlexaDependencyDown
+        expr: flexa_dependency_up == 0
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: "The API does not reach {{ $labels.dependency }}."
+          runbook: docs/ops/runbook.md#redis-ya-da-veritabanı-kesintisi
+      - alert: FlexaHighErrorRate
+        expr: |
+          sum(rate(flexa_http_requests_total{status_class="5xx"}[5m]))
+            / clamp_min(sum(rate(flexa_http_requests_total[5m])), 1e-9) > 0.02
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: More than 2 % of API answers are 5xx.
+          runbook: docs/ops/runbook.md#hata-oranı-yükseldi
+      - alert: FlexaSlowAnswers
+        expr: |
+          histogram_quantile(0.95, sum by (le) (rate(flexa_http_request_duration_seconds_bucket{status_class="2xx"}[10m]))) > 0.5
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: The 95th percentile of successful answers is over 500 ms (list target 200 ms).
+          runbook: docs/ops/runbook.md#yanıtlar-yavaşladı
+
+  - name: flexa-pipelines
+    rules:
+      - alert: FlexaOutboxLag
+        expr: flexa_outbox_oldest_seconds > 120
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: Domain events wait more than 2 minutes for the relay (automations, notifications, webhooks are late).
+          runbook: docs/ops/runbook.md#olaylar-gecikiyor
+      - alert: FlexaQueueBacklog
+        expr: sum by (queue) (flexa_queue_jobs{state=~"wait|delayed"}) > 1000
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "Queue {{ $labels.queue }} holds more than 1000 waiting jobs."
+          runbook: docs/ops/runbook.md#kuyruk-birikti
+      - alert: FlexaQueueFailures
+        expr: delta(flexa_queue_jobs{state="failed"}[30m]) > 20
+        labels: { severity: warning }
+        annotations:
+          summary: "Queue {{ $labels.queue }} failed more than 20 jobs in 30 minutes."
+          runbook: docs/ops/runbook.md#kuyruk-birikti
+      - alert: FlexaDeadLetters
+        expr: delta(flexa_dead_letters_open[1h]) > 0
+        labels: { severity: warning }
+        annotations:
+          summary: New automation dead letters.
+          runbook: docs/ops/automation-dlq.md
+      - alert: FlexaSlaWorkerStalled
+        expr: flexa_sla_check_last_success_age_seconds > 300 or flexa_sla_check_last_success_age_seconds != flexa_sla_check_last_success_age_seconds
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: The SLA check (every minute) has not completed for 5 minutes; SLA breaches and escalations are not raised.
+          runbook: docs/ops/runbook.md#sla-denetimi-durdu
+      - alert: FlexaWebhookDeliveriesDead
+        expr: delta(flexa_webhook_deliveries_dead_24h[1h]) > 10
+        labels: { severity: warning }
+        annotations:
+          summary: Webhook deliveries are being given up (a customer endpoint is down or rejecting).
+          runbook: docs/ops/runbook.md#webhook-teslimatları-düşüyor
+
+  - name: flexa-telephony
+    rules:
+      - alert: FlexaCallEventsStuck
+        expr: flexa_call_events_unprocessed > 50
+        for: 10m
+        labels: { severity: critical }
+        annotations:
+          summary: PBX events are stored but not applied (call state and screen pops are behind).
+          runbook: docs/ops/runbook.md#telefoni-kesintisi
+      - alert: FlexaUnroutedCalls
+        expr: flexa_telephony_unrouted_1h > 100
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: Many PBX events match no tenant (a misconfigured DID or provider, or a probe).
+          runbook: docs/ops/runbook.md#telefoni-kesintisi

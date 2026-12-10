@@ -145,3 +145,114 @@ Ayrıntılar ve sayılar: `docs/perf/README.md`.
 | Çağrı olay yükü komşuyu yavaşlatmaz; olay kaybı ve tekrarı yok | `telephony-load.perf.test.ts` |
 | Eksik indeks yok | `foreign-key-indexes` testi |
 | Kapsam raporu CI'da | `test:coverage` |
+
+# P13c — Dayanıklılık ve işletim
+
+Gereksinimler:
+- Faz 8 dayanıklılık: yedekleme ve geri yükleme prosedürü, migration geri alma planı, kaos testleri (Redis ve DB kesintisi);
+- Faz 8 gözlemlenebilirlik: pano ve alarm önerileri (hata oranı, kuyruk gecikmesi, SLA worker sağlığı);
+- Faz 8 ve G10 runbook: dağıtım, geri alma, olay müdahalesi, DLQ; tenant olayı, telefoni kesintisi, yetki olayı;
+- G10 şifreleme: tenant bazlı anahtarlar ve anahtar döndürme (P13a'dan kalan kiracı DEK döndürme).
+
+## 16. Mevcut kanıt
+- **Telefoni dayanıklılığı:**
+  - P10b: olay kaybı, tekrarı ve sırasızlığı; santral kopması; mutabakat (`call-center.int.test.ts`).
+  - P13b: komşu etkisi (`telephony-load.perf.test.ts`).
+- **Otomasyon:** relay ve tüketici ölümünde kayıp ve çift yok (`automation.int.test.ts`); DLQ runbook'u (`docs/ops/automation-dlq.md`).
+- **Yedek:**
+  - günlük `pg_dump` (`infra/backup/pg-backup.sh`);
+  - tüm veritabanının dönüşü (`docs/ops/deploy.md` §10);
+  - tek tenant'ın dönüşü (`docs/ops/tenant-restore.md`).
+- **Sağlık:** `/healthz`, `/readyz` (DB ve Redis, 2 sn); isteğe bağlı OpenTelemetry izleri.
+
+## 17. Kaos: bağımlılık kesintisi
+Ölçüm, API'nin Redis ve PostgreSQL bağlantılarını süreç içi bir TCP vekilinden geçirerek yapılır. İki kesinti biçimi vardır:
+- **reset:** bağlantılar kopar, yenileri reddedilir;
+- **blackhole:** ağ asılır, cevap gelmez.
+
+Bulgular (düzeltmeden önce):
+- **Redis kesintisi:** her iki biçimde de bütün API istekleri, salt DB okumaları dahil, süresiz asılıyordu. Neden: hız sınırlayıcı Redis'i bekliyor, istemci komutları kuyrukta sonsuza dek tutuyor (`maxRetriesPerRequest: null`).
+- **DB bağlantısı koptuğunda:** cevap 500 `INTERNAL` idi.
+- **DB ağı asıldığında:** istekler süresiz bekliyordu; istemcide bağlantı zaman aşımı yoktu.
+
+Hedef davranış:
+- **Redis kesintisi:**
+  - Redis'e ihtiyaç duymayan istekler çalışmaya devam eder.
+  - Genel ve kiracı hız sınırları kesinti boyunca açık kalır (kullanılabilirlik öncelikli).
+  - Giriş denemesi sayacı kapalı kalır: kaba kuvvet koruması olmadan giriş yapılmaz. Cevap 503 `UPSTREAM_UNAVAILABLE` ve `Retry-After`; açık oturumlar etkilenmez.
+  - Kuyruğa iş koyan istekler 503 alır; iş kaybolmaz, istemci tekrar dener. Olay akışı outbox'tadır, Redis gelince relay devam eder.
+  - Worker'ların engelleyici bağlantıları ayrı kalır ve kendiliğinden yeniden bağlanır.
+- **DB kesintisi:**
+  - İstekler en geç birkaç saniyede 503 `UPSTREAM_UNAVAILABLE` ve `Retry-After` ile döner; asılı kalmaz.
+  - `/readyz` 503 döner.
+  - Bağımlılık geri gelince ilk istekler başarılı olur; havuz kendini yeniler.
+- **Uygulama:**
+  - İstek yolundaki Redis istemcisi hızlı hata verir: komut zaman aşımı `REDIS_COMMAND_TIMEOUT_MS` (1000 ms), tek yeniden deneme.
+  - Worker'lar engelleyici ayarlı kopyayı kullanır.
+  - DB havuzunda bağlantı zaman aşımı, TCP keepalive ve işlem başında kısa bir yoklama vardır.
+  - Problem filtresi bağımlılık hatalarını 503'e çevirir.
+
+## 18. Kesintisiz göç ve geri alma planı
+- **Kesintisiz indeks:**
+  - `-- no-transaction` ile başlayan göç dosyaları deyim deyim çalışır; böylece `CREATE INDEX CONCURRENTLY` kullanılabilir.
+  - Böyle bir dosya `$$` gövdesi içeremez.
+  - Dosyadan sonra geçersiz (`INVALID`) indeks kalırsa göç durur ve adını söyler.
+- **Geri alma planı:**
+  - Göçler yalnız ileri yönlüdür. Bir sürüm yalnız genişleten değişiklik getirir; bir önceki sürüm yeni şemayla çalışabilmelidir.
+  - Daraltan değişiklik (sütun ya da tablo silme) bir sonraki sürüme kalır.
+  - Geri alma uygulama imajını geri almaktır; son çare güncelleme öncesi yedektir.
+  - `migrate-status` bekleyen göçleri listeler.
+
+## 19. Yedek doğrulama
+- **Test:** veritabanının `pg_dump` dökümü yeni bir veritabanına `pg_restore` ile döner. Ardından şunlar doğrulanır:
+  - göç listesi ve satır sayıları aynıdır;
+  - bütün tenant tablolarında RLS zorunludur;
+  - uygulama rolü tenant bağlamı olmadan satır görmez;
+  - şifreli sırlar aynı ana anahtarla açılır.
+- **Üretim tatbikatı:** `infra/backup/restore-check.sh` son dökümü geçici bir veritabanına döndürüp aynı denetimleri yapar ve veritabanını siler. Aylık tatbikat önerilir.
+
+## 20. Kiracı DEK döndürme
+- **Bulgu:** sırlar `key_version` taşır, ama okuma her zaman son DEK ile yapılıyordu. Bazı kısmi güncellemeler bir satırda iki sürümü karıştırabiliyordu (telefoni token'ı, sır döndürmede önceki sır). Döndürme bu hâliyle güvenli değildi.
+- **Düzeltme:**
+  - Okuma satırın `key_version`'ıyla yapılır.
+  - Kısmi güncelleme satırın kendi sürümüyle şifreler; yeni satır güncel sürümle yazılır.
+- **Komut:** `rotate-tenant-key <tenant-id | --all>` (sahip bağlantısı), tek işlemde:
+  - yeni DEK sürümü üretir;
+  - webhook, SSO ve telefoni sırlarını yeni sürüme taşır;
+  - eski sürümü emekliye ayırır. Emekli anahtar yeni şifrelemede kullanılmaz, okunabilir kalır.
+- **Kayıtlar:** ses kayıtları büyük nesnelerdir. Kendi sürümleriyle okunmaya devam eder, yeniden şifrelenmez.
+
+## 21. Gözlemlenebilirlik
+- **Uç:** `GET /metrics`, Prometheus metin biçiminde. `METRICS_TOKEN` ayarlanmamışsa 404 döner, ayarlıysa Bearer token ister.
+- **İçerik** (kiracı verisi içermez, yalnız toplamlar):
+  - HTTP istek sayısı ve süre dağılımı (durum sınıfına göre);
+  - outbox birikimi ve en eski olayın yaşı;
+  - açık DLQ kaydı;
+  - kuyruk başına bekleyen, geciken ve başarısız iş;
+  - SLA denetiminin son çalışmasından geçen süre;
+  - başarısız webhook teslimatı;
+  - eşleşmeyen çağrı olayları;
+  - DB ve Redis erişilebilirliği.
+- **Belgeler:** pano ve alarm önerileri `docs/ops/observability.md`; Prometheus kuralları `infra/observability/alerts.yml`.
+
+## 22. Runbook
+`docs/ops/runbook.md` olay türüne göre adımları toplar ve mevcut belgelere bağlar:
+- dağıtım ve geri alma;
+- Redis ya da DB kesintisi;
+- kuyruk birikimi ve DLQ;
+- SLA worker durması;
+- telefoni kesintisi (manuel mod, mutabakat);
+- tenant olayı (sızıntı şüphesi, destek erişimi kesme);
+- yetki olayı (oturum iptali, rol geri alma);
+- anahtar döndürme;
+- yedekten dönüş tatbikatı.
+
+## 23. Kabul (P13c)
+| Kriter | Kanıt |
+|---|---|
+| Redis ve DB kesintisinde API asılmaz; 503 ve `Retry-After` döner; bağımlılık gelince kendiliğinden düzelir; olay kaybı yok | `chaos.int.test.ts` |
+| Kesintisiz indeks göçü ve geçersiz indeks denetimi | `migrate.int.test.ts` |
+| Yedek döner ve doğrulanır | `backup-restore.int.test.ts`, `restore-check.sh` |
+| Kiracı DEK döndürme sırları kaybetmez; eski kayıtlar okunur | `tenant-key-rotation.int.test.ts` |
+| Metrikler kiracı verisi sızdırmaz, token ister | `metrics.int.test.ts` |
+| Runbook ve gözlemlenebilirlik belgeleri | `docs/ops/runbook.md`, `docs/ops/observability.md` |

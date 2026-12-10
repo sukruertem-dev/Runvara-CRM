@@ -9,6 +9,7 @@ import { DB, REDIS, type Redis } from '../../infra/tokens';
 import { DeliveryService } from './delivery.service';
 import { canReadRecord } from './mentions';
 import { RECORD_TYPES } from './records.service';
+import { blockingConnection } from '../../infra/redis';
 
 const HEARTBEAT_MS = 20_000;
 const CONTEXT_TTL_MS = 15_000;
@@ -42,7 +43,7 @@ export class StreamService implements OnApplicationShutdown {
 
   private ensureSubscriber(): Redis {
     if (this.subscriber) return this.subscriber;
-    const sub = this.redis.duplicate();
+    const sub = blockingConnection(this.redis);
     sub.on('message', (channel: string, message: string) => { this.onMessage(channel, message); });
     this.subscriber = sub;
     this.heartbeat = setInterval(() => {

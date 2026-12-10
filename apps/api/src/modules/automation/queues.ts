@@ -37,6 +37,7 @@ import { ReportSummaryService } from '../reports/summary.service';
 import { DialerCampaignsService } from '../dialer/campaigns.service';
 import { AiJobsService } from '../ai/ai-jobs.service';
 import { AiReportDefinitionsService } from '../ai/report-definitions.service';
+import { blockingConnection } from '../../infra/redis';
 
 export const SCHEDULE_QUEUE = 'automation-schedule';
 export const SLA_CHECK_QUEUE = 'sla-check';
@@ -135,7 +136,7 @@ export class AutomationQueues implements OnModuleInit, OnApplicationShutdown {
         const final = job.attemptsMade + 1 >= (job.opts.attempts ?? EVENT_ATTEMPTS);
         await this.dispatch(job.data, final);
       });
-      const w = new Worker(name, processor, { connection: this.redis.duplicate(), concurrency: 8, settings: { backoffStrategy: eventBackoff } });
+      const w = new Worker(name, processor, { connection: blockingConnection(this.redis), concurrency: 8, settings: { backoffStrategy: eventBackoff } });
       w.on('failed', (job, err) => { this.log.warn(`event ${String(job?.id)} attempt ${String(job?.attemptsMade)} failed: ${err.message}`); });
       return w;
     });
@@ -145,7 +146,7 @@ export class AutomationQueues implements OnModuleInit, OnApplicationShutdown {
         INSERT INTO outbox_events (tenant_id, type, actor, payload, correlation_id)
         VALUES (${job.data.tenantId}, 'automation.schedule_tick', ${JSON.stringify({ type: 'system', id: null })}::jsonb,
                 ${JSON.stringify({ ruleId: job.data.ruleId, tick: job.id ?? null })}::jsonb, gen_random_uuid())`));
-    }, { connection: this.redis.duplicate(), concurrency: 2 });
+    }, { connection: blockingConnection(this.redis), concurrency: 2 });
     // SLA clocks are checked every minute (the table is the source of truth; ADR-0020).
     // SLA clocks every minute (ADR-0020); notification e-mail digests every five minutes (ADR-0017 §3).
     const slaCheck = new Worker(SLA_CHECK_QUEUE, async (job: Job) => {
@@ -180,7 +181,7 @@ export class AutomationQueues implements OnModuleInit, OnApplicationShutdown {
       else if (job.name === 'delivery-watch') await this.delivery.watch();
       else if (job.name === 'target-risk') await this.targets.scanRisk();
       else await this.sla.check();
-    }, { connection: this.redis.duplicate(), concurrency: 1 });
+    }, { connection: blockingConnection(this.redis), concurrency: 1 });
     void this.slaCheckQueue.upsertJobScheduler('sla-check', { every: 60_000 }, { name: 'check' });
     void this.slaCheckQueue.upsertJobScheduler('notification-digest', { every: 300_000 }, { name: 'digest' });
     // Usage (TEN-09): Redis counters into the daily table every minute; gauges and quota alerts hourly.

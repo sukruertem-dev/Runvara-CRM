@@ -3,6 +3,7 @@ import { toEnvelope, type OutboxRow } from '@flexa/db';
 import { superQuery } from '@flexa/db/testing';
 import { DomainEvent } from '@flexa/contracts';
 import { Queue, Worker } from 'bullmq';
+import { blockingConnection } from '../src/infra/redis';
 import { fairProcessor, TenantSemaphore } from '../src/modules/automation/fairness';
 import { AutomationQueues } from '../src/modules/automation/queues';
 import { QuotaService } from '../src/modules/usage/quota.service';
@@ -295,7 +296,7 @@ describe('noisy neighbour (TEN-10)', () => {
     const worker = new Worker<{ tenantId: string; n: number }>(name, fairProcessor<{ tenantId: string; n: number }>(fair, (d) => d.tenantId, async (job) => {
       await new Promise((resolve) => setTimeout(resolve, 80));
       finished.push(`${job.data.tenantId}${String(job.data.n)}`);
-    }), { connection: h.redis.duplicate(), concurrency: 4 });
+    }), { connection: blockingConnection(h.redis), concurrency: 4 });
     try {
       await queue.addBulk(Array.from({ length: 10 }, (_, n) => ({ name: 'e', data: { tenantId: 'heavy', n } })));
       await queue.add('e', { tenantId: 'light', n: 0 });

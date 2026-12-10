@@ -7,6 +7,7 @@ import type { FastifyRequest } from 'fastify';
 import { ProblemError } from './problem';
 import { loadAccess } from './access-loader';
 import { audit } from './audit';
+import { openOnOutage } from './dependency';
 import { segmentsForSalesMode, type Principal, type Segment, type TenantInfo, type TenantRequestContext } from './request-context';
 import { DB, ENV, REDIS, SIGNER, type ApiEnv, type Redis } from '../infra/tokens';
 import { TenantRateLimiter } from '../modules/usage/rate-limit';
@@ -31,7 +32,7 @@ export async function enforceApiKeyRate(redis: Redis, principal: Principal): Pro
   if (!principal.apiKey) return;
   const window = Math.floor(Date.now() / 60_000);
   const k = `rl:apikey:${principal.apiKey.id}:${window}`;
-  const n = await redis.incr(k);
+  const n = await openOnOutage(redis.incr(k), 0);
   if (n === 1) await redis.expire(k, 120);
   if (n > principal.apiKey.rateLimitPerMinute) throw new ProblemError('RATE_LIMITED', 'API key rate limit exceeded');
 }
@@ -193,7 +194,7 @@ export class TenantGuard implements CanActivate {
     // TEN-10: one tenant (or one user, or one integration key) cannot exhaust the API for the others.
     const m = this.env.TENANT_RATE_LIMIT_MULTIPLIER;
     const subject = principal.apiKey ? `key:${principal.apiKey.id}` : principal.support ? `support:${principal.support.grantId}` : principal.userId;
-    const rate = await this.limiter.take(tenantId, subject, Math.round(ctx.plan.limits.api_rpm * m), Math.round(ctx.plan.limits.api_rpm_per_user * m));
+    const rate = await openOnOutage(this.limiter.take(tenantId, subject, Math.round(ctx.plan.limits.api_rpm * m), Math.round(ctx.plan.limits.api_rpm_per_user * m)), { allowed: true, retryAfterMs: 0 });
     if (!rate.allowed) {
       throw new ProblemError('RATE_LIMITED', 'workspace request rate exceeded', {}, { 'retry-after': String(Math.max(1, Math.ceil(rate.retryAfterMs / 1000))) });
     }

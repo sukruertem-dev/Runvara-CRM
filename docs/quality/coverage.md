@@ -1,6 +1,6 @@
 # Test kapsamı (P13b)
 
-> Üretildi: 2026-12-09T10:58:50.094Z · `pnpm test:coverage` · paketlerin birim testleri, V8 kapsamı (`src/**/*.ts`, testler ve üretilen dosyalar hariç).
+> Üretildi: 2026-12-09T19:47:27.401Z · `pnpm test:coverage` · paketlerin birim testleri, V8 kapsamı (`src/**/*.ts`, testler ve üretilen dosyalar hariç).
 > Eşikler `docs/quality/coverage-thresholds.json` dosyasındadır; altına düşen paket CI'ı kırar. API ve web, birim kapsamı yerine entegrasyon ve E2E testleriyle doğrulanır.
 
 | Paket | Satır (%) | Dal (%) | Eşik (satır / dal) | Sonuç |

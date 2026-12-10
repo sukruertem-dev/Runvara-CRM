@@ -26,12 +26,15 @@
 # so session cookies stay first-party.
 app.{$FLEXA_DOMAIN} {
 	import common
+	# Metrics are scraped on the internal network (docs/ops/observability.md), never through the public hosts.
+	respond /api/metrics 404
 	reverse_proxy web:3000
 }
 
 # Direct API: API keys, OpenAPI docs, inbound webhooks (telephony, integrations), later the Data Service.
 api.{$FLEXA_DOMAIN} {
 	import common
+	respond /metrics 404
 	reverse_proxy api:4000
 }
 
