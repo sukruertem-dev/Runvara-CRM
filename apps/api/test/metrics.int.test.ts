@@ -1,6 +1,9 @@
 import { randomBytes } from 'node:crypto';
+import { Queue, Worker } from 'bullmq';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { superQuery } from '@flexa/db/testing';
+import { blockingConnection } from '../src/infra/redis';
+import { SLA_CHECK_QUEUE } from '../src/modules/automation/queues';
 import { signupAndLogin, startHarness, type Harness } from './harness';
 
 // P13c (docs/p13-plan.md §21): GET /metrics exists only with METRICS_TOKEN set and answers only to that bearer token;
@@ -68,5 +71,28 @@ describe('GET /metrics', () => {
     expect(text).not.toContain('Metrik dışında');
     // Every line is a comment or a series of the flexa_ namespace.
     for (const line of text.trim().split('\n')) expect(line).toMatch(/^(# (HELP|TYPE) flexa_|flexa_)/);
+  });
+
+  it('takes the SLA age from the SLA check only, not from the other jobs of its queue', async () => {
+    const age = async () => value((await scrape(on, `Bearer ${TOKEN}`)).text, 'flexa_sla_check_last_success_age_seconds');
+    const queue = new Queue(SLA_CHECK_QUEUE, { connection: on.redis });
+    await queue.obliterate({ force: true });
+    const worker = new Worker(SLA_CHECK_QUEUE, () => Promise.resolve(), { connection: blockingConnection(on.redis) });
+    const run = async (name: string) => {
+      const done = new Promise<void>((resolve) => { worker.once('completed', () => { resolve(); }); });
+      await queue.add(name, {});
+      await done;
+    };
+    try {
+      await run('usage-flush');
+      expect(await age()).toBeNaN();
+      await run('check');
+      await run('usage-flush');
+      expect(await age()).toBeLessThan(30);
+    } finally {
+      await worker.close();
+      await queue.obliterate({ force: true });
+      await queue.close();
+    }
   });
 });
