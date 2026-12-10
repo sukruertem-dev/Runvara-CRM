@@ -1,38 +1,14 @@
 // Demo workspace seed (docs/phase-plan.md P3): creates one tenant with users and CRM data by calling the
 // API in-process, so every record goes through the same validation, authorization and RLS as real traffic.
 // CLI: src/seed-demo.ts.
-import type { MailJob } from '@flexa/contracts';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
-import type { Mailer } from '../infra/tokens';
+import { joinWorkspace, openWorkspace, type Call, type Json, type Mailbox } from './client';
 
 /** The default demo workspace; SEED_TENANT_SLUG picks another one. */
 const DEFAULT_SLUG = 'flexa-demo';
 const SLUG = process.env.SEED_TENANT_SLUG ?? DEFAULT_SLUG;
 /** The default workspace's addresses; another slug gets its own sub-domain (two demos side by side). */
 const domainOf = (slug: string): string => (slug === DEFAULT_SLUG ? 'demo.flexa.test' : `${slug}.demo.flexa.test`);
-
-/** Keeps mails in memory: the seed reads verification and invitation links from it instead of sending them. */
-export class MemoryMailer implements Mailer {
-  readonly jobs: MailJob[] = [];
-  send(job: MailJob): Promise<void> {
-    this.jobs.push(job);
-    return Promise.resolve();
-  }
-}
-
-export interface Mailbox {
-  readonly jobs: readonly MailJob[];
-}
-
-function tokenOf(mailbox: Mailbox, template: MailJob['template'], to: string): string {
-  const job = [...mailbox.jobs].reverse().find((j) => j.template === template && j.to === to);
-  const url = job && 'url' in job.vars ? job.vars.url : '';
-  const token = url ? new URL(url).searchParams.get('token') : null;
-  if (!token) throw new Error(`no ${template} mail for ${to}`);
-  return token;
-}
-
-type Json = Record<string, unknown>;
 
 export interface SeedResult {
   created: boolean;
@@ -44,35 +20,13 @@ export interface SeedResult {
 
 /** Seeds the demo workspace through `app`, whose outgoing mail lands in `mailer`. Idempotent per slug. */
 export async function seedDemo(app: NestFastifyApplication, mailer: Mailbox, password: string, slug = SLUG, opts: { ai?: boolean } = {}): Promise<SeedResult> {
-  const fastify = app.getHttpAdapter().getInstance();
   const SLUG_ = slug;
   const DOMAIN = domainOf(slug);
 
-  const session = () => {
-    let token: string | null = null;
-    return async (method: 'GET' | 'POST' | 'PUT', url: string, body?: Json, extra: Record<string, string> = {}): Promise<Json> => {
-      const r = await fastify.inject({ method, url, headers: { ...extra, ...(token ? { authorization: `Bearer ${token}` } : {}) }, ...(body ? { payload: body } : {}) });
-      const parsed = r.body ? (JSON.parse(r.body) as Json) : {};
-      if (typeof parsed.accessToken === 'string') token = parsed.accessToken;
-      if (r.statusCode >= 400) throw new Error(`${method} ${url} → ${r.statusCode} ${r.body}`);
-      return parsed;
-    };
-  };
-
   {
-    const admin = session();
     const adminEmail = `admin@${DOMAIN}`;
-    const mailsBefore = mailer.jobs.length;
-    try {
-      await admin('POST', '/v1/auth/signup', { email: adminEmail, password, displayName: 'Ayşe Yılmaz', tenantName: 'Flexa Demo', tenantSlug: SLUG_, locale: 'tr-TR' });
-    } catch (e) {
-      if (e instanceof Error && e.message.includes('SLUG_TAKEN')) return { created: false, slug: SLUG_, emails: [] };
-      throw e;
-    }
-    // A repeated sign-up of a known address answers 202 without a verification mail.
-    if (!mailer.jobs.slice(mailsBefore).some((j) => j.template === 'verify_email' && j.to === adminEmail)) return { created: false, slug: SLUG_, emails: [] };
-    await admin('POST', '/v1/auth/email/verify', { token: tokenOf(mailer, 'verify_email', adminEmail) });
-    await admin('POST', '/v1/auth/login', { email: adminEmail, password });
+    const admin = await openWorkspace(app, mailer, { email: adminEmail, password, displayName: 'Ayşe Yılmaz', tenantName: 'Flexa Demo', slug: SLUG_ });
+    if (!admin) return { created: false, slug: SLUG_, emails: [] };
     await admin('POST', '/v1/modules/crm/enable');
 
     const people: { key: string; role: string; name: string }[] = [
@@ -82,15 +36,8 @@ export async function seedDemo(app: NestFastifyApplication, mailer: Mailbox, pas
       { key: 'selin', role: 'call_agent', name: 'Selin Çelik' },
       { key: 'deniz', role: 'analyst', name: 'Deniz Koç' },
     ];
-    const users = new Map<string, { id: string; call: ReturnType<typeof session> }>();
-    for (const p of people) {
-      const email = `${p.key}@${DOMAIN}`;
-      await admin('POST', '/v1/invitations', { email, roleKey: p.role });
-      const s = session();
-      await s('POST', '/v1/invitations/accept', { token: tokenOf(mailer, 'invitation', email), password, displayName: p.name });
-      const login = await s('POST', '/v1/auth/login', { email, password });
-      users.set(p.key, { id: (login.user as { id: string }).id, call: s });
-    }
+    const users = new Map<string, { id: string; call: Call }>();
+    for (const p of people) users.set(p.key, await joinWorkspace(app, mailer, admin, { email: `${p.key}@${DOMAIN}`, password, displayName: p.name, role: p.role }));
     const can = users.get('can');
     const zeynep = users.get('zeynep');
     const selin = users.get('selin');
@@ -164,7 +111,7 @@ export async function seedDemo(app: NestFastifyApplication, mailer: Mailbox, pas
     }
 
     // Leads: call-center generated (B2C) and web leads (B2B); two converted.
-    const leadSpecs: [ReturnType<typeof session>, Json][] = [
+    const leadSpecs: [Call, Json][] = [
       [selin.call, { firstName: 'Ahmet', lastName: 'Kurt', segment: 'b2c', source: 'phone', contactPoints: [{ kind: 'phone', value: '0533 111 22 33' }] }],
       [selin.call, { firstName: 'Fatma', lastName: 'Er', segment: 'b2c', source: 'phone', contactPoints: [{ kind: 'phone', value: '0544 222 33 44' }] }],
       [can.call, { firstName: 'Kemal', lastName: 'Toprak', company: 'Toprak İnşaat', segment: 'b2b', source: 'web', score: 70, contactPoints: [{ kind: 'email', value: 'kemal@toprakinsaat.com' }] }],
@@ -192,8 +139,6 @@ export async function seedDemo(app: NestFastifyApplication, mailer: Mailbox, pas
     return { created: true, slug: SLUG_, emails: [adminEmail, ...people.map((p) => `${p.key}@${DOMAIN}`)], ...(ai ? { ai } : {}) };
   }
 }
-
-type Call = (method: 'GET' | 'POST' | 'PUT', url: string, body?: Json, extra?: Record<string, string>) => Promise<Json>;
 
 /** The AI demo (P12d, docs/ai/demo.md): the assistant on for the workspace, a team for Mert, a glossary, and one of each
  *  answer — two daily summaries, a manager's report on Can, a question and a record summary. With a model server

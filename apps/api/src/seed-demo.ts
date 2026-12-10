@@ -1,11 +1,14 @@
-// pnpm --filter @flexa/api seed:demo [-- --ai]   (DATABASE_URL / REDIS_URL from .env; --ai: the assistant demo, P12d)
+// pnpm --filter @flexa/api seed:demo [-- --ai | --showcase]   (DATABASE_URL / REDIS_URL from .env)
+//   --ai: the assistant demo (P12d)   --showcase: the three workspaces of src/seed/showcase.ts (P13d, `pnpm demo`)
 // Seeds the demo workspace (src/seed/demo.ts); prints the sign-in addresses and a freshly generated password once.
 import { apiEnvSchema, loadEnv } from '@flexa/config';
 import { createDb } from '@flexa/db';
 import { Redis } from 'ioredis';
 import { randomBytes } from 'node:crypto';
 import { createApp } from './app';
-import { MemoryMailer, seedDemo } from './seed/demo';
+import { MemoryMailer } from './seed/client';
+import { seedDemo } from './seed/demo';
+import { seedShowcase } from './seed/showcase';
 
 async function main(): Promise<void> {
   const env = loadEnv(apiEnvSchema);
@@ -15,6 +18,14 @@ async function main(): Promise<void> {
   const app = await createApp({ env: { ...env, AUTH_RATE_LIMIT_PER_MINUTE: 10_000 }, db, redis, mailer });
   const password = `Demo-${randomBytes(9).toString('base64url')}`;
   try {
+    if (process.argv.includes('--showcase')) {
+      const all = await seedShowcase(app, mailer, password);
+      for (const w of all) {
+        process.stdout.write(w.created ? `\n${w.name} (${w.slug})\n  ${w.modules}\n  ${w.emails.join('\n  ')}\n` : `\n${w.name} (${w.slug}) already exists; left as it is.\n`);
+      }
+      if (all.some((w) => w.created)) process.stdout.write(`\nPassword for every new demo user (shown once): ${password}\n`);
+      return;
+    }
     const r = await seedDemo(app, mailer, password, undefined, { ai: process.argv.includes('--ai') });
     process.stdout.write(r.created
       ? `Seeded workspace "${r.slug}".
