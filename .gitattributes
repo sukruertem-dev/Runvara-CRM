@@ -1,2 +1,8 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# Run inside Linux containers: CRLF breaks the interpreter line, so a Windows clone must keep LF.
+*.sh text eol=lf
+.husky/* text eol=lf
+infra/** text eol=lf
+*.sql text eol=lf
