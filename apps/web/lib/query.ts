@@ -24,7 +24,7 @@ export const qk = {
   taskLists: ['tasks', 'list'] as const,
   taskList: (params: Record<string, string>) => ['tasks', 'list', params] as const,
   task: (id: string) => ['tasks', 'detail', id] as const,
-  taskPart: (id: string, part: 'timeline' | 'comments' | 'subtasks' | 'dependencies') => ['tasks', 'part', id, part] as const,
+  taskPart: (id: string, part: 'timeline' | 'comments' | 'subtasks' | 'dependencies' | 'recurrence') => ['tasks', 'part', id, part] as const,
   taskSearch: (q: string) => ['tasks', 'search', q] as const,
   notifications: ['notifications'] as const,
 };

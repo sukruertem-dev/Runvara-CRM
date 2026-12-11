@@ -7,6 +7,8 @@ import type {
   SubtaskListResponse,
   TaskBulkResponse,
   TaskListResponse,
+  TaskRecurrenceView,
+  TaskSeriesView,
   TaskView,
   TimelineResponse,
   WorkflowListResponse,
@@ -15,6 +17,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteD
 import { useMemo } from 'react';
 import { ApiError, request } from './api';
 import { qk } from './query';
+import { toRrule, type RepeatSpec } from './recurrence';
 
 type Out<T extends { _output: unknown }> = T['_output'];
 export type Task = Out<typeof TaskView>;
@@ -26,6 +29,7 @@ export type Comments = Out<typeof CommentListResponse>;
 export type Subtasks = Out<typeof SubtaskListResponse>;
 export type Dependencies = Out<typeof DependencyListResponse>;
 export type BulkResult = Out<typeof TaskBulkResponse>;
+export type Recurrence = Out<typeof TaskRecurrenceView>;
 export type DirectoryUser = Out<typeof DirectoryUsersResponse>['data'][number];
 
 // ---------------------------------------------------------------- filters → RQL
@@ -174,12 +178,31 @@ function restore(qc: QueryClient, snap: ReturnType<typeof snapshot>): void {
 export function useCreateTask() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: { title: string; priority?: number; assigneeUserId?: string | null; dueAt?: string | null }) =>
-      request<Task>('/v1/tasks', { method: 'POST', body, idempotencyKey: crypto.randomUUID() }),
+    /** `repeat`: the task becomes the first of a series, due at the end of `start` in the browser's zone. */
+    mutationFn: async ({ repeat, ...task }: { title: string; priority?: number; assigneeUserId?: string | null; dueAt?: string | null; repeat?: RepeatSpec & { start: string } }) => {
+      const idempotencyKey = crypto.randomUUID();
+      if (!repeat) return request<Task>('/v1/tasks', { method: 'POST', body: task, idempotencyKey });
+      const { title, priority, assigneeUserId } = task;
+      const body = { rrule: toRrule(repeat, repeat.start), dtstartLocal: `${repeat.start}T23:59`, tzid: Intl.DateTimeFormat().resolvedOptions().timeZone, task: { title, priority, assigneeUserId } };
+      return (await request<Out<typeof TaskSeriesView>>('/v1/task-series', { method: 'POST', body, idempotencyKey })).firstTask;
+    },
     onSuccess: (task) => {
       qc.setQueryData(qk.task(task.id), task);
       void qc.invalidateQueries({ queryKey: qk.taskLists });
     },
+  });
+}
+
+export function useRecurrence(task: Task) {
+  return useQuery({ queryKey: qk.taskPart(task.id, 'recurrence'), queryFn: ({ signal }) => request<Recurrence>(`/v1/tasks/${task.id}/recurrence`, { signal }), enabled: Boolean(task.seriesId) });
+}
+
+export function useSetRecurrence(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (active: boolean) => request<Recurrence>(`/v1/tasks/${id}/recurrence`, { method: 'PATCH', body: { active } }),
+    // Every open task of the series shows the same state, and the change is on the timeline.
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['tasks', 'part'] }),
   });
 }
 

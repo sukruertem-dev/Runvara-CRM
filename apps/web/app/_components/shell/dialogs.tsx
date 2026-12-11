@@ -4,6 +4,7 @@
 // combobox) and the shortcut help stay out of every page's first load.
 
 import {
+  Alert,
   Button,
   CommandDialog,
   CommandEmpty,
@@ -33,6 +34,7 @@ import { t } from '../../../lib/i18n';
 import { useSetUiPreference } from '../../../lib/config';
 import { usePreferences } from '../../../lib/preferences';
 import { recordPath } from '../../../lib/notifications';
+import { REPEATS, type Repeat } from '../../../lib/recurrence';
 import { readRecent, type RecentItem } from '../../../lib/recent';
 import { useGlobalSearch } from '../../../lib/search';
 import { useCreateTask, useDirectorySearch } from '../../../lib/tasks';
@@ -207,6 +209,8 @@ export function ShortcutHelp() {
 
 const PRIORITIES = [0, 1, 2, 3, 4].map((p) => ({ value: String(p), label: t(`tasks.priority.${p as 0 | 1 | 2 | 3 | 4}`) }));
 
+const REPEAT_OPTIONS = ['none', ...REPEATS] as const;
+
 export function NewTaskDialog() {
   const { newTaskOpen, setNewTaskOpen } = useShell();
   const create = useCreateTask();
@@ -217,6 +221,10 @@ export function NewTaskDialog() {
   const [assignee, setAssignee] = useState<string | null>(null);
   const [due, setDue] = useState<string | null>(null);
   const [peopleQuery, setPeopleQuery] = useState('');
+  const [repeat, setRepeat] = useState<Repeat | 'none'>('none');
+  const [every, setEvery] = useState('1');
+  const [until, setUntil] = useState<string | null>(null);
+  const [repeatError, setRepeatError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const people = useDirectorySearch(useDebounced(peopleQuery, 200));
 
@@ -226,6 +234,10 @@ export function NewTaskDialog() {
       setPriority('2');
       setAssignee(null);
       setDue(null);
+      setRepeat('none');
+      setEvery('1');
+      setUntil(null);
+      setRepeatError(null);
       setError(null);
     }
   }, [newTaskOpen]);
@@ -236,8 +248,16 @@ export function NewTaskDialog() {
       setError(messageForCode('VALIDATION_FAILED'));
       return;
     }
+    setError(null);
+    const problem = repeat === 'none' ? null : !due ? t('repeat.dueRequired') : until && until < due ? t('repeat.endBeforeDue') : null;
+    setRepeatError(problem);
+    if (problem) return;
+    const n = Math.min(99, Math.max(1, Math.round(Number(every)) || 1));
     create.mutate(
-      { title: title.trim(), priority: Number(priority), assigneeUserId: assignee, dueAt: due ? endOfDayIso(due) : null },
+      {
+        title: title.trim(), priority: Number(priority), assigneeUserId: assignee, dueAt: due ? endOfDayIso(due) : null,
+        ...(repeat !== 'none' && due ? { repeat: { repeat, every: repeat === 'weekdays' ? 1 : n, until, start: due } } : {}),
+      },
       {
         onSuccess: (task) => {
           setNewTaskOpen(false);
@@ -274,6 +294,22 @@ export function NewTaskDialog() {
               <DatePicker value={due} onChange={setDue} placeholder={t('common.selectDate')} clearLabel={t('common.clearDate')} />
             </Field>
           </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label={t('repeat.label')}>
+              <Select value={repeat} onValueChange={(v) => { setRepeat(v as Repeat | 'none'); setRepeatError(null); }} options={REPEAT_OPTIONS.map((r) => ({ value: r, label: t(`repeat.${r}`) }))} />
+            </Field>
+            {repeat !== 'none' && repeat !== 'weekdays' ? (
+              <Field label={t(`repeat.interval.${repeat}`)}>
+                <Input type="number" min={1} max={99} value={every} onChange={(e) => { setEvery(e.target.value); }} />
+              </Field>
+            ) : null}
+            {repeat !== 'none' ? (
+              <Field label={t('repeat.end')}>
+                <DatePicker value={until} onChange={setUntil} placeholder={t('common.selectDate')} clearLabel={t('common.clearDate')} />
+              </Field>
+            ) : null}
+          </div>
+          {repeatError ? <Alert kind="error">{repeatError}</Alert> : repeat !== 'none' ? <p className="m-0 text-xs text-fg-muted">{t('repeat.hint')}</p> : null}
           <Field label={t('task.form.assignee')}>
             <Combobox
               value={assignee}
