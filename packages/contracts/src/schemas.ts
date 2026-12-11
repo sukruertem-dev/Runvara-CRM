@@ -101,6 +101,7 @@ export const UI_CAPABILITIES = [
   'tenant.modules.manage',
   'tenant.sales_mode.manage',
   'users.manage',
+  'authz.segments.grant',
   'authz.matrix.read',
   'authz.matrix.edit',
   'teams.manage',

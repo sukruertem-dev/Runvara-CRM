@@ -31,7 +31,7 @@ const VIEW_FIELDS: Record<'account' | 'contact' | 'lead' | 'opportunity' | 'case
 
 type TeamRow = { id: string; name: string; parent_team_id: string | null; members: { userId: string; displayName: string; role: 'member' | 'manager'; primary: boolean }[] };
 type AccessRow = {
-  user_id: string; display_name: string; email: string; status: string; roles: string[] | null;
+  user_id: string; display_name: string; email: string; status: string; roles: string[] | null; temporary_roles: { role: string; validUntil: string }[] | null;
   segments: { segment: Segment; validUntil: string | null }[] | null; teams: { teamId: string; role: 'member' | 'manager' }[] | null; primary_team_id: string | null;
 };
 
@@ -238,6 +238,8 @@ export class AccessAdminService {
       SELECT m.user_id, u.display_name, u.email::text AS email, m.status,
         (SELECT array_agg(r.key ORDER BY r.key) FROM user_roles ur JOIN roles r ON r.id = ur.role_id
           WHERE ur.user_id = m.user_id AND (ur.valid_until IS NULL OR ur.valid_until > now())) AS roles,
+        (SELECT jsonb_agg(jsonb_build_object('role', r.key, 'validUntil', ur.valid_until) ORDER BY r.key) FROM user_roles ur JOIN roles r ON r.id = ur.role_id
+          WHERE ur.user_id = m.user_id AND ur.valid_until > now()) AS temporary_roles,
         (SELECT jsonb_agg(jsonb_build_object('segment', g.segment, 'validUntil', g.valid_until) ORDER BY g.segment) FROM user_segment_grants g
           WHERE g.user_id = m.user_id AND (g.valid_until IS NULL OR g.valid_until > now())) AS segments,
         (SELECT jsonb_agg(jsonb_build_object('teamId', tm.team_id, 'role', tm.role)) FROM team_members tm WHERE tm.user_id = m.user_id) AS teams, m.primary_team_id
@@ -249,6 +251,7 @@ export class AccessAdminService {
 
   private accessView = (r: AccessRow) => ({
     userId: r.user_id, displayName: r.display_name, email: r.email, status: r.status, roles: r.roles ?? [],
+    temporaryRoles: (r.temporary_roles ?? []).map((x) => ({ role: x.role, validUntil: new Date(x.validUntil).toISOString() })),
     segments: (r.segments ?? []).map((s) => ({ segment: s.segment, validUntil: s.validUntil ? new Date(s.validUntil).toISOString() : null })),
     teams: r.teams ?? [],
     primaryTeamId: r.primary_team_id,
@@ -295,12 +298,13 @@ export class AccessAdminService {
     if (!tenantWide) {
       if (userId === me) throw new ProblemError('MANAGER_LIMIT', 'you cannot change your own segments', { reason: 'not_self' });
       if (!t.access.managedMemberIds.includes(userId)) throw new ProblemError('MANAGER_LIMIT', 'the user is not in a team you manage', { reason: 'managed_teams_only' });
-      const foreign = body.segments.find((s) => !t.segments.includes(s.segment));
+      // What they hold, not what the segment switcher currently shows.
+      const foreign = body.segments.find((s) => !t.availableSegments.includes(s.segment));
       if (foreign) throw new ProblemError('MANAGER_LIMIT', `you cannot grant ${foreign.segment}`, { reason: 'own_segments_only' });
     }
     return this.db.withTenant(dbCtx(t), async (tx) => {
       await this.oneAccess(tx, userId);
-      const managedSegments = tenantWide ? SEGMENTS : SEGMENTS.filter((s) => t.segments.includes(s));
+      const managedSegments = tenantWide ? SEGMENTS : SEGMENTS.filter((s) => t.availableSegments.includes(s));
       await tx.execute(sql`DELETE FROM user_segment_grants WHERE user_id = ${userId} AND segment::text = ANY(${`{${managedSegments.join(',')}}`}::text[])`);
       for (const s of body.segments) {
         await tx.execute(sql`INSERT INTO user_segment_grants (tenant_id, user_id, segment, valid_until, granted_by)
@@ -312,7 +316,8 @@ export class AccessAdminService {
     });
   }
 
-  /** A04 users.manage (Admin): roles of another member; the tenant keeps at least one Admin. */
+  /** A04 users.manage (Admin): roles of another member; the tenant keeps at least one permanent Admin. A role
+   *  the member already holds stays as it is, so a temporary one keeps its end date. */
   async setRoles(t: TenantRequestContext, userId: string, body: z.infer<typeof UserRolesSet>, ip: string) {
     authorize(t, 'users.manage');
     if (userId === t.principal.userId) throw new ProblemError('MANAGER_LIMIT', 'you cannot change your own roles', { reason: 'not_self' });
@@ -320,12 +325,14 @@ export class AccessAdminService {
       await this.oneAccess(tx, userId);
       const roles = await tx.execute<{ id: string; key: string }>(sql`SELECT id, key FROM roles WHERE key = ANY(${`{${body.roles.join(',')}}`}::text[])`);
       if (roles.rows.length !== new Set(body.roles).size) throw new ProblemError('ROLE_UNKNOWN');
-      await tx.execute(sql`DELETE FROM user_roles WHERE user_id = ${userId}`);
+      await tx.execute(sql`DELETE FROM user_roles WHERE user_id = ${userId}
+        AND (valid_until <= now() OR role_id <> ALL(${uuidArray(roles.rows.map((r) => r.id))}))`);
       for (const r of roles.rows) {
-        await tx.execute(sql`INSERT INTO user_roles (tenant_id, user_id, role_id, granted_by) VALUES (${t.tenant.id}, ${userId}, ${r.id}, ${t.principal.userId})`);
+        await tx.execute(sql`INSERT INTO user_roles (tenant_id, user_id, role_id, granted_by) VALUES (${t.tenant.id}, ${userId}, ${r.id}, ${t.principal.userId})
+          ON CONFLICT (tenant_id, user_id, role_id) DO NOTHING`);
       }
       const admins = await tx.execute<{ n: number }>(sql`SELECT count(*)::int AS n FROM user_roles ur JOIN roles r ON r.id = ur.role_id
-        JOIN memberships m ON m.user_id = ur.user_id WHERE r.key = 'admin' AND m.status = 'active'`);
+        JOIN memberships m ON m.user_id = ur.user_id WHERE r.key = 'admin' AND ur.valid_until IS NULL AND m.status = 'active'`);
       if ((admins.rows[0]?.n ?? 0) === 0) throw new ProblemError('LAST_ADMIN');
       await this.bumpUsers(tx, [userId]);
       await audit(tx, t.tenant.id, { action: 'authz.roles_changed', actorId: t.principal.userId, targetType: 'user', targetId: userId, ip, details: { roles: body.roles } });

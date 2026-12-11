@@ -1,3 +1,4 @@
+import { randomUUID as uuid } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { superQuery } from '@flexa/db/testing';
 import { Client, PASSWORD, signupAndLogin, startHarness, uniq, type Harness } from './harness';
@@ -142,6 +143,32 @@ describe('recurring tasks (Faz 2 kabul: DST dahil doğru tarihte yeni örnek)', 
     const list = await c.get(`/v1/tasks?q=${encodeURIComponent('title = "Günlük kontrol"')}&sort=due`);
     const dues = (list.body.data as Json[]).map((t) => [t.occurrenceIndex, t.dueAt]);
     expect(dues).toEqual([[0, '2026-03-28T08:00:00.000Z'], [1, '2026-03-29T07:00:00.000Z']]);
+  });
+
+  it('the next occurrence keeps the tags and starts its own timeline; a stopped series makes none until resumed', async () => {
+    const { c, tenantId } = await signupAndLogin(h);
+    const tag = uuid();
+    await superQuery(SUPER(), `INSERT INTO tags (id, tenant_id, name) VALUES ($1, $2, 'Rutin')`, [tag, tenantId]);
+    const s = await c.post('/v1/task-series', { rrule: 'FREQ=WEEKLY', dtstartLocal: '2026-03-02T09:00', tzid: 'Europe/Istanbul', catchUp: 'create_next', task: { title: 'Seri', tagIds: [tag] } });
+    const first = String((s.body.firstTask as Json).id);
+    const all = async () => (await c.get(`/v1/tasks?q=${encodeURIComponent('title = "Seri"')}&sort=due`)).body.data as Json[];
+    await c.post(`/v1/tasks/${first}/transition`, { transitionKey: 'finish' });
+    const second = (await all())[1];
+    expect(second).toMatchObject({ occurrenceIndex: 1, tagIds: [tag] });
+    expect(((await c.get(`/v1/tasks/${String(second?.id)}/timeline`)).body.data as Json[]).map((e) => e.kind)).toEqual(['created']);
+
+    const path = `/v1/tasks/${String(second?.id)}/recurrence`;
+    expect((await c.get(path)).body).toMatchObject({ rrule: 'FREQ=WEEKLY', active: true });
+    expect((await c.req('PATCH', path, { active: false })).body).toMatchObject({ active: false });
+    await c.post(`/v1/tasks/${String(second?.id)}/transition`, { transitionKey: 'finish' });
+    expect(await all()).toHaveLength(2);
+    expect((await c.req('PATCH', path, { active: true })).body).toMatchObject({ active: true });
+    await c.post(`/v1/tasks/${String(second?.id)}/transition`, { transitionKey: 'reopen' });
+    await c.post(`/v1/tasks/${String(second?.id)}/transition`, { transitionKey: 'finish' });
+    expect(await all()).toHaveLength(3);
+    expect((await c.get(`/v1/tasks/${String((await task(c)).id)}/recurrence`)).status).toBe(404);
+    const { c: other } = await signupAndLogin(h);
+    expect((await other.req('PATCH', path, { active: false })).status).toBe(404);
   });
 
   it('rejects unsupported or invalid rules', async () => {

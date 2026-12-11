@@ -13733,6 +13733,70 @@
      }
     },
     {
+     "name": "The series this task belongs to",
+     "request": {
+      "method": "GET",
+      "header": [],
+      "url": {
+       "raw": "{{baseUrl}}/v1/tasks/:id/recurrence",
+       "host": [
+        "{{baseUrl}}"
+       ],
+       "path": [
+        "v1",
+        "tasks",
+        ":id",
+        "recurrence"
+       ],
+       "variable": [
+        {
+         "key": "id",
+         "value": ""
+        }
+       ]
+      }
+     }
+    },
+    {
+     "name": "Stop or resume the series (no further occurrences while stopped)",
+     "request": {
+      "method": "PATCH",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "url": {
+       "raw": "{{baseUrl}}/v1/tasks/:id/recurrence",
+       "host": [
+        "{{baseUrl}}"
+       ],
+       "path": [
+        "v1",
+        "tasks",
+        ":id",
+        "recurrence"
+       ],
+       "variable": [
+        {
+         "key": "id",
+         "value": ""
+        }
+       ]
+      },
+      "body": {
+       "mode": "raw",
+       "raw": "{\n  \"active\": false\n}",
+       "options": {
+        "raw": {
+         "language": "json"
+        }
+       }
+      }
+     }
+    },
+    {
      "name": "Manual shares of the record",
      "request": {
       "method": "GET",

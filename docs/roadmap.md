@@ -5,8 +5,6 @@ Kararların gerekçeleri `docs/assumptions.md` (B numaraları) ve `docs/adr/` i�
 ## Önce yapılması önerilenler
 | Sınır | Bugünkü yol | Yapılacak |
 |---|---|---|
-| Kişinin rolünü ve segmentini değiştirme ekranı yok | `PUT /v1/users/{id}/roles` ve `/segments` | Üyeler ekranı |
-| Tekrarlayan görev serisi ekrandan kurulamıyor | `POST /v1/task-series` | Görev formunda tekrar alanı |
 | Sonuç kodu, arama saati, rapor dışa aktarma ve saklama süresi ayarlarının ekranı yok | Yapılandırma API'si ya da paketi | Ayar ekranları |
 | SLA durumu kayıt ekranında gösterilmiyor | Ana sayfadaki SLA kartı, bildirim ve rapor | Talep kaydında kalan süre rozeti |
 

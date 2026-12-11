@@ -6,7 +6,7 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/). Sürümleme: [SemVer](h
 İlk sürüm. Kurulum ve var olan çalışma alanlarının geçişi: [`docs/release/1.0.0.md`](docs/release/1.0.0.md).
 
 ### Eklendi
-- **Çekirdek:** çok kiracılı yapı (RLS), roller, segmentler, ekipler, görevler, iş akışları, özel alanlar, tekrar, kayıtlı görünümler.
+- **Çekirdek:** çok kiracılı yapı (RLS), roller, segmentler, ekipler, üyeler ekranı, görevler, iş akışları, özel alanlar, tekrarlayan görevler, kayıtlı görünümler.
 - **CRM:** firma, kişi, aday, fırsat, talep, zaman çizelgesi, birleştirme, içe ve dışa aktarma.
 - **B2B satış:** teklif ve sürümleri, iskonto onayı, sözleşme, sipariş, tahmin, hedefler.
 - **B2C satış:** müşteri profili, rıza kayıtları, sipariş, iade, kampanya ve kupon, RFM.
@@ -22,5 +22,8 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/). Sürümleme: [SemVer](h
 ### Düzeltildi
 - SLA denetiminin son başarı metriği aynı kuyruktaki başka işleri de sayıyordu; yalnız SLA denetimi durursa alarm çalmıyordu.
 - Tek segmentli kişinin menüsü, çalışma alanı iki segmentte satıyorsa diğer segmentin ekranlarını da gösteriyordu (kayıtlar zaten görünmüyordu).
+- Rolleri kaydetmek süreli bir rolü kalıcı yapıyordu; geçici Admin de "son Admin" denetiminde sayılıyordu.
+- Yönetici, segment seçicisi tek segmentteyken kendisinde olan diğer segmenti ekibine veremiyordu.
+- Tekrarlayan serinin yeni görevi etiketleri almıyor, zaman çizelgesi, otomasyon, SLA ve webhook için oluşturma olayı üretmiyordu.
 - Otomasyon kuralının bildirim mesajı panelde görünmüyordu; yalnız kaydın adı yazıyordu.
 - Windows'ta temiz klonda kabuk betikleri CRLF ile geliyor ve PostgreSQL açılmıyordu.

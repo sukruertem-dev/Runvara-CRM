@@ -13,7 +13,9 @@
 - **Düzeltme:** tek segmentli kişinin menüsü diğer segmentin ekranlarını da gösteriyordu (Matris C).
 - **Düzeltme:** otomasyon bildiriminde kuralın mesajı panelde görünmüyordu.
 - **Düzeltme:** Windows'ta temiz klon açılmıyordu; kabuk betikleri artık LF'ye sabit.
-- **Bulgu:** kişinin rol ve segment ataması, tekrarlayan seri ve dört ayar yalnız API'dedir; satış modunu genişletmek var olan üyelere segment vermez. Yol haritasının ilk sırasındadır.
+- **Bulgu:** dört ayar yalnız API'dedir; yol haritasının ilk sırasındadır.
+- **Sonradan eklendi:** görev formunda tekrar, görev sayfasında durdurma ve sürdürme (`GET`/`PATCH /v1/tasks/{id}/recurrence`). Serinin yeni görevi artık etiketleri alır ve `task.created` olayı üretir.
+- **Sonradan eklendi:** Ayarlar → Üyeler (rol ve segment). Satış modu genişleyince var olan üyeler segment almaz; ekran bunu söyler ve segmenti olmayanlara götürür. Süreli rol kaydetmede bitişini korur; geçici Admin "son Admin" sayılmaz.
 
 ### Testler
 - API: `demo` (7), `metrics` (3). E2E: `service` (2).

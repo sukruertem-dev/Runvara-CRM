@@ -6,6 +6,7 @@ import {
   TaskCreate,
   TaskMoveRequest,
   TaskPatch,
+  TaskRecurrencePatch,
   TaskSeriesCreate,
   TaskTransitionRequest,
   type z,
@@ -126,6 +127,16 @@ export class TasksController {
   @HttpCode(204)
   async removeDependency(@CurrentTenant() t: TenantRequestContext, @Param('id', Id) id: string, @Param('blockerId', Id) blockerId: string): Promise<void> {
     await this.tasks.removeDependency(t, id, blockerId);
+  }
+
+  @Get('tasks/:id/recurrence')
+  recurrence(@CurrentTenant() t: TenantRequestContext, @Param('id', Id) id: string) {
+    return this.tasks.recurrence(t, id);
+  }
+
+  @Patch('tasks/:id/recurrence')
+  setRecurrence(@CurrentTenant() t: TenantRequestContext, @Param('id', Id) id: string, @Body(new ZodPipe(TaskRecurrencePatch)) body: z.infer<typeof TaskRecurrencePatch>) {
+    return this.tasks.setRecurrence(t, id, body.active);
   }
 
   @Post('task-series')

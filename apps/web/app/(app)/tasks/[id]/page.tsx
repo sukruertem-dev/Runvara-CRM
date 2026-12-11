@@ -20,7 +20,7 @@ import {
   type RichTextValue,
 } from '@flexa/ui';
 import { useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, FileQuestion, Link2, RefreshCw, Trash2 } from 'lucide-react';
+import { ArrowLeft, FileQuestion, Link2, RefreshCw, Repeat, Trash2 } from 'lucide-react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
@@ -29,6 +29,7 @@ import { useApp } from '../../../../lib/app-context';
 import { dateTime, endOfDayIso, isoToDate } from '../../../../lib/format';
 import { t, tOptional } from '../../../../lib/i18n';
 import { qk } from '../../../../lib/query';
+import { describeRrule } from '../../../../lib/recurrence';
 import { useRealtimeEvent } from '../../../../lib/realtime';
 import { forgetRecent, pushRecent } from '../../../../lib/recent';
 import {
@@ -37,6 +38,8 @@ import {
   useDeleteTasks,
   useDirectory,
   useDirectorySearch,
+  useRecurrence,
+  useSetRecurrence,
   useTask,
   useTaskPart,
   useTaskWorkflow,
@@ -148,6 +151,29 @@ function AssigneeField({ task, editable, names }: { task: Task; editable: boolea
       emptyText={t('common.noResults')}
       className="h-8"
     />
+  );
+}
+
+/** The rule of a repeating task, with the way to stop it: finishing the task would otherwise open the next one. */
+function RecurrenceField({ task, editable }: { task: Task; editable: boolean }) {
+  const q = useRecurrence(task);
+  const set = useSetRecurrence(task.id);
+  const onError = useMutationErrorToast();
+  if (q.isError) return <Button variant="ghost" size="sm" onClick={() => { void q.refetch(); }}>{t('common.retry')}</Button>;
+  if (!q.data) return <Skeleton className="h-5" />;
+  const { active, rrule, dtstartLocal } = q.data;
+  return (
+    <div className="flex flex-col items-start gap-1" data-testid="task-recurrence">
+      <span className="flex items-start gap-1.5 text-sm">
+        <Repeat aria-hidden size={14} className="mt-0.5 shrink-0 text-fg-muted" />
+        <span className="min-w-0 break-words">{describeRrule(rrule, dtstartLocal.slice(0, 10))}{active ? null : <span className="text-fg-muted"> · {t('repeat.stopped')}</span>}</span>
+      </span>
+      {editable ? (
+        <Button variant="secondary" size="sm" className="px-2" loading={set.isPending} onClick={() => { set.mutate(!active, { onError }); }}>
+          {t(active ? 'repeat.stop' : 'repeat.resume')}
+        </Button>
+      ) : null}
+    </div>
   );
 }
 
@@ -355,6 +381,7 @@ export default function TaskDetailPage() {
               <span>{dateTime(data.dueAt)}</span>
             )}
           </FieldRow>
+          {data.seriesId ? <FieldRow label={t('repeat.label')}><RecurrenceField task={data} editable={editable} /></FieldRow> : null}
           <FieldRow label={t('tasks.col.estimate')}>
             {editable ? (
               <Input

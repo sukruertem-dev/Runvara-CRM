@@ -267,6 +267,9 @@ export const TaskSeriesCreate = z
 export const TaskSeriesView = z
   .object({ id: Uuid, rrule: z.string(), dtstartLocal: z.string(), tzid: z.string(), catchUp: z.string(), active: z.boolean(), firstTask: TaskView })
   .openapi('TaskSeriesView');
+/** The series a task belongs to; reached through the task, so its visibility and rights are the task's. */
+export const TaskRecurrenceView = TaskSeriesView.omit({ firstTask: true }).openapi('TaskRecurrenceView');
+export const TaskRecurrencePatch = z.object({ active: z.boolean() }).strict().openapi('TaskRecurrencePatch');
 
 // ------------------------------------------------------------------ RQL
 export const RqlValidateRequest = z.object({ resource: z.enum(['task', 'account', 'contact', 'lead', 'opportunity', 'case']), q: z.string().max(4096) }).strict().openapi('RqlValidateRequest');

@@ -36,7 +36,6 @@
 | `task.status_changed` | core | fromStatusId, toStatusId, category | otomasyon, SLA, tekrar üretici |
 | `task.assigned` | core | ownerType, ownerId | bildirim, iş yükü |
 | `task.dependency_added` / `_removed` | core | blockerId, blockedId | Gantt SSE |
-| `task.recurrence_materialized` | core | seriesId, occurrenceIndex | SSE |
 | `comment.created` / `.updated` / `.deleted` | core | recordRef | mention, SSE, timeline |
 | `mention.created` / `mention.retracted` | core | mentionedUserId \| teamId, sourceRef | bildirim (G6) |
 | `notification.created` / `.read` / `.retracted` | core | notificationId | SSE, push, e-posta |

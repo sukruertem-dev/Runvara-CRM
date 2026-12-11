@@ -33,6 +33,8 @@ export const UserAccessView = z
     email: z.string(),
     status: z.string(),
     roles: z.array(z.string()),
+    /** Those of `roles` that end by themselves (granted through an access request). */
+    temporaryRoles: z.array(z.object({ role: z.string(), validUntil: z.string() })),
     segments: z.array(z.object({ segment: Segment, validUntil: z.string().nullable() })),
     teams: z.array(z.object({ teamId: Uuid, role: z.enum(['member', 'manager']) })),
     primaryTeamId: Uuid.nullable(),

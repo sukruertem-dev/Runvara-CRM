@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import { addMember, api, createWorkspace, loginUi } from './support/accounts';
 
@@ -55,4 +56,39 @@ test('görev → iş akışı → tekrar: bitirilen görev serinin sıradaki gö
   await expect.poll(async () => (await occurrences()).map((t) => [t.occurrenceIndex, t.dueAt])).toEqual([[0, due(0)], [1, due(7)]]);
   await page.goto('/tasks');
   await expect(page.getByTestId('task-row').filter({ hasText: 'Haftalık rapor' }).filter({ hasText: 'Yapılacak' })).toBeVisible({ timeout: 30_000 });
+});
+
+test('görev formu: tekrar kur, açıklamasını gör, durdur ve sürdür', async ({ page }) => {
+  const ws = await createWorkspace('tekrar', 'Deniz Yönetici');
+  await api('POST', '/v1/onboarding/skip', { token: ws.token });
+  await loginUi(page, ws.email);
+  await page.goto('/tasks');
+  await page.getByRole('button', { name: 'Yeni görev' }).first().click();
+  const d = page.getByRole('dialog');
+  await d.getByLabel('Başlık').fill('Yedek kontrolü');
+  await d.getByLabel('Tekrar', { exact: true }).click();
+  await page.getByRole('option', { name: 'Haftalık' }).click();
+  await d.getByRole('button', { name: 'Oluştur' }).click();
+  await expect(d).toContainText('Tekrar için bitiş tarihi seçin.'); // no due date, no series
+  await d.getByLabel('Bitiş tarihi').click();
+  await page.locator('.fx-calendar [data-today] button').click();
+  await d.getByLabel('Kaç haftada bir').fill('2');
+  expect((await new AxeBuilder({ page }).include('[role=dialog]').analyze()).violations.filter((v) => v.impact === 'serious' || v.impact === 'critical')).toEqual([]);
+  await d.getByRole('button', { name: 'Oluştur' }).click();
+  await expect(d).toHaveCount(0);
+
+  interface Row { id: string; occurrenceIndex: number; dueAt: string }
+  const rows = async () => (await api<{ data: Row[] }>('GET', `/v1/tasks?q=${encodeURIComponent('title = "Yedek kontrolü"')}&sort=due`, { token: ws.token })).data;
+  const [first] = await rows();
+  await page.goto(`/tasks/${first?.id ?? ''}`);
+  const field = page.getByTestId('task-recurrence');
+  await expect(field).toContainText('Her 2 haftada bir', { timeout: 30_000 });
+  await field.getByRole('button', { name: 'Tekrarı durdur' }).click();
+  await expect(field).toContainText('Durduruldu');
+  await field.getByRole('button', { name: 'Tekrarı sürdür' }).click();
+  await expect(field).not.toContainText('Durduruldu');
+  await api('POST', `/v1/tasks/${first?.id ?? ''}/transition`, { token: ws.token, body: { transitionKey: 'finish' } });
+  const [, second] = await rows();
+  expect(second?.occurrenceIndex).toBe(1);
+  expect(Date.parse(second?.dueAt ?? '') - Date.parse(first?.dueAt ?? '')).toBe(14 * 86_400_000);
 });

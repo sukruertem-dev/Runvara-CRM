@@ -387,6 +387,32 @@ describe('role hierarchy, teams and member administration', () => {
     await superQuery(SUPER(), `UPDATE user_segment_grants SET valid_until = now() - interval '1 minute' WHERE tenant_id = $1 AND user_id = $2`, [tenantId, rep.userId]);
     expect((await rep.c.get(`/v1/accounts/${String(acc.id)}`)).status).toBe(404);
   });
+
+  it('saving roles keeps the end of a temporary one, and a temporary Admin is not the last Admin', async () => {
+    const { c: admin, adminId, tenantId } = await workspace();
+    const stand = await member(admin, 'sales_rep');
+    const until = new Date(Date.now() + 86_400_000).toISOString();
+    const r = ok(await stand.c.post('/v1/access-requests', { roleKey: 'admin', reason: 'İzin vekâleti', validUntil: until }), 201);
+    ok(await admin.post(`/v1/access-requests/${String(r.id)}/decision`, { decision: 'approve' }));
+    const saved = ok(await admin.put(`/v1/users/${stand.userId}/roles`, { roles: ['admin', 'analyst'] }));
+    expect(saved).toMatchObject({ roles: ['admin', 'analyst'], temporaryRoles: [{ role: 'admin', validUntil: until }] });
+    expect((await stand.c.put(`/v1/users/${adminId}/roles`, { roles: ['sales_rep'] })).body.code).toBe('LAST_ADMIN');
+    // An end that has passed does not bring the old grant back: choosing the role again makes it permanent.
+    await superQuery(SUPER(), `UPDATE user_roles SET valid_until = now() - interval '1 minute' WHERE tenant_id = $1 AND user_id = $2 AND valid_until IS NOT NULL`, [tenantId, stand.userId]);
+    expect(ok(await admin.put(`/v1/users/${stand.userId}/roles`, { roles: ['admin'] }))).toMatchObject({ roles: ['admin'], temporaryRoles: [] });
+    expect((await stand.c.put(`/v1/users/${adminId}/roles`, { roles: ['sales_rep'] })).status).toBe(200);
+  });
+
+  it('a Manager grants a segment they hold whatever their segment switcher shows', async () => {
+    const { c: admin } = await workspace();
+    const t1 = await team(admin, 'Karma');
+    const mgr = await member(admin, 'manager', { segments: ['b2b', 'b2c'], teamId: t1, teamRole: 'manager' });
+    const rep = await member(admin, 'sales_rep', { segments: ['b2b'], teamId: t1 });
+    expect(ok(await mgr.c.get('/v1/me/navigation')).capabilities).toContain('authz.segments.grant');
+    expect(ok(await rep.c.get('/v1/me/navigation')).capabilities).not.toContain('authz.segments.grant');
+    const r = ok(await mgr.c.req('PUT', `/v1/users/${rep.userId}/segments`, { segments: [{ segment: 'b2b' }, { segment: 'b2c' }] }, { 'x-segment': 'b2b' }));
+    expect((r.segments as Json[]).map((s) => s.segment)).toEqual(['b2b', 'b2c']);
+  });
 });
 
 describe('field-level security (Faz 4 kabul: gizli alan filtre/sıralama ile sızdırılamaz)', () => {

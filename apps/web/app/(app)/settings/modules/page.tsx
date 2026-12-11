@@ -1,6 +1,7 @@
 'use client';
 
-import { Badge, Button, Dialog, DialogContent, DialogFooter, ErrorState, ModuleIcon, SegmentedControl, Skeleton, Switch, useToast } from '@flexa/ui';
+import { Alert, Badge, Button, Dialog, DialogContent, DialogFooter, ErrorState, ModuleIcon, SegmentedControl, Skeleton, Switch, useToast } from '@flexa/ui';
+import Link from 'next/link';
 import { useState } from 'react';
 import { ApiError } from '../../../../lib/api';
 import { useApp } from '../../../../lib/app-context';
@@ -15,6 +16,9 @@ import { SettingsGate, SettingsHeader } from '../_parts/settings-nav';
 // dependencies, confirm a cascade, and choose the sales mode.
 
 const SALES_MODES: readonly SalesMode[] = ['b2b_only', 'b2c_only', 'both'];
+const SEGMENTS = ['b2b', 'b2c'] as const;
+/** Segments `next` sells in and `prev` does not: existing members hold no grant for them. */
+const added = (prev: SalesMode, next: SalesMode) => SEGMENTS.filter((s) => prev !== 'both' && prev !== `${s}_only` && (next === 'both' || next === `${s}_only`));
 
 export default function ModulesPage() {
   return (
@@ -33,6 +37,7 @@ function Modules() {
   const salesMode = useSetSalesMode();
   const toast = useToast();
   const [cascade, setCascade] = useState<{ module: ModuleState; dependents: string[] } | null>(null);
+  const [widened, setWidened] = useState<readonly (typeof SEGMENTS)[number][]>([]);
   const manage = can('tenant.modules.manage');
   const header = <SettingsHeader title={t('modules.title')} lead={t('modules.lead')} />;
 
@@ -74,8 +79,9 @@ function Modules() {
             label={t('modules.salesMode.title')}
             value={nav.salesMode}
             onValueChange={(v) => {
+              const fresh = added(nav.salesMode, v);
               salesMode.mutate(v, {
-                onSuccess: () => { toast.toast({ kind: 'success', title: t('modules.salesMode.saved') }); },
+                onSuccess: () => { setWidened(fresh); toast.toast({ kind: 'success', title: t('modules.salesMode.saved') }); },
                 onError: (err) => { toast.toast({ kind: 'error', title: err instanceof ApiError ? messageForCode(err.code) : t('error.fallback') }); },
               });
             }}
@@ -84,6 +90,14 @@ function Modules() {
         ) : (
           <p className="m-0 text-sm font-medium">{t(`modules.salesMode.${nav.salesMode}`)}</p>
         )}
+        {widened.length > 0 ? (
+          <div className="mt-3" data-testid="segment-widened">
+            <Alert kind="warning">
+              {t('mem.widened')}{' '}
+              {widened.map((s) => <Link key={s} href={`/settings/members?without=${s}`} className="font-semibold underline">{t('mem.widenedLink', { segment: t(`shell.segment.${s}`) })}</Link>)}
+            </Alert>
+          </div>
+        ) : null}
       </section>
 
       <ul className="m-0 grid list-none gap-3 p-0 sm:grid-cols-2" data-testid="module-list">
