@@ -22,7 +22,13 @@
 
 - Erişim üç şeyin kesişimidir: rol, segment (B2B/B2C) ve kapsam. Biri yoksa kayıt görünmez.
 - **Ayarlar → Roller ve izinler** her rolün neyi yapabildiğini gösterir.
-- Yeni üye, davet anındaki satış modunun segmentleriyle gelir. Satış modunu sonradan genişletirseniz var olan üyeler yeni segmenti kendiliğinden almaz. Kişinin segmentini ya da rolünü sonradan değiştirmek için henüz ekran yoktur; aşağıdaki "Yalnız API ile" bölümüne bakın.
+- Yeni üye, davet anındaki satış modunun segmentleriyle gelir. Satış modunu sonradan genişletirseniz var olan üyeler yeni segmenti kendiliğinden almaz. Modüller ekranı bunu hatırlatır ve segmenti olmayan üyelere götürür.
+
+### Rol ve segment değiştirme
+**Ayarlar → Üyeler.** Kişiyi bulun, **Düzenle** ile rollerini ve segmentlerini işaretleyin. Değişiklik kişinin sonraki isteğinde geçerli olur.
+- Kendi rolünüzü değiştiremezsiniz; çalışma alanında kalıcı en az bir Admin kalır.
+- Erişim isteğiyle verilmiş süreli rol ve segment bitiş tarihiyle görünür; kaydetmek bu tarihi değiştirmez. Kalıcı yapmak için önce kaldırıp kaydedin, sonra yeniden verin.
+- Yönetici yalnız yönettiği ekiplerin üyelerini görür ve yalnız kendisinde olan segmentleri verir ya da alır. Rol değiştirmez.
 
 ## Modüller
 **Ayarlar → Modüller.**
@@ -60,8 +66,6 @@ Bu işlerin ekranı henüz yoktur ([yol haritası](../roadmap.md)). [API koleksi
 
 | İş | Uç |
 |---|---|
-| Kişinin rolünü değiştirme | `PUT /v1/users/{id}/roles` |
-| Kişiye segment verme ya da kişiyi segmentle sınırlama | `PUT /v1/users/{id}/segments` |
 | Tekrarlayan görev serisi | `POST /v1/task-series` |
 | Görüşme sonuç kodları | `PUT /v1/config/call_center.dispositions?scope=tenant` |
 | Arama saatleri | `PUT /v1/config/call_center.calling_hours?scope=tenant` |
@@ -73,7 +77,7 @@ Yapılandırma yazarken önce `GET` ile değeri ve sürümünü alın, sürümü
 ## Sorun giderme
 | Belirti | Neden |
 |---|---|
-| Kişi bir kaydı göremiyor | Kayıt başka segmentte, ekipte ya da sahipte; `GET /v1/users/{id}/access` kişinin rol, segment ve ekiplerini verir |
+| Kişi bir kaydı göremiyor | Kayıt başka segmentte, ekipte ya da sahipte; Ayarlar → Üyeler kişinin rol, segment ve ekiplerini gösterir |
 | Menüde bir bölüm yok | Modül kapalı ya da rolün izni yok |
 | "Bağlantı yok" uyarısı | Santral sağlık denetimine yanıt vermiyor; Telefoni ekranında bağlantıyı deneyin |
 | Otomasyon çalışmadı | Kuralın çalıştırma geçmişinde nedeni yazar |
