@@ -5,7 +5,16 @@ import { reportLabelsEn, reportLabelsTr } from '@flexa/contracts/dist/report-lab
 
 export const reportsTr = {
   ...reportLabelsTr,
+  'settings.exports': 'Rapor dışa aktarma',
   'config.key.reporting.export_policy': 'Rapor dışa aktarma politikası',
+  'config.prop.reporting.export_policy.enabled': 'Yönetici ve Analist dışa aktarabilir',
+  'config.prop.reporting.export_policy.maxRows': 'Bir dosyadaki en çok satır',
+  'config.prop.reporting.export_policy.watermark': 'Filigran',
+  'expol.lead': 'Raporların ve listelerin dosya olarak alınması. Her dışa aktarma ve reddedilen her deneme denetim kaydına yazılır.',
+  'expol.enabled': 'Yöneticiler ve Analistler dışa aktarabilsin',
+  'expol.admin': 'Admin bu ayardan bağımsız olarak dışa aktarabilir.',
+  'expol.maxRowsHint': '1 ile 100.000 arasında. Sınırı aşan rapor reddedilir; liste sınırda durur. Admin için de geçerlidir.',
+  'expol.watermark': 'Dosyanın ilk satırına kimin, ne zaman aldığı yazılsın',
   'error.REPORT_BUSY': 'Şu an çalışma alanınızda çok sayıda rapor hesaplanıyor. Birkaç saniye sonra yeniden deneyin.',
   'error.REPORT_TIMEOUT': 'Rapor çok uzun sürdü. Dönemi ya da filtreyi daraltın.',
   'error.EXPORT_ROW_LIMIT': 'Rapor, dışa aktarma politikasındaki satır sınırını aşıyor. Gruplamayı ya da filtreyi daraltın.',
@@ -139,7 +148,16 @@ export const reportsTr = {
 
 export const reportsEn: Record<keyof typeof reportsTr, string> = {
   ...reportLabelsEn,
+  'settings.exports': 'Report export',
   'config.key.reporting.export_policy': 'Report export policy',
+  'config.prop.reporting.export_policy.enabled': 'Managers and Analysts may export',
+  'config.prop.reporting.export_policy.maxRows': 'Most rows in one file',
+  'config.prop.reporting.export_policy.watermark': 'Watermark',
+  'expol.lead': 'Taking reports and lists as files. Every export and every refused attempt is written to the audit log.',
+  'expol.enabled': 'Managers and Analysts may export',
+  'expol.admin': 'Admins may export whatever this setting says.',
+  'expol.maxRowsHint': 'Between 1 and 100,000. A report over the limit is refused; a list stops at it. It applies to Admins too.',
+  'expol.watermark': 'Write who took the file and when on its first line',
   'error.REPORT_BUSY': 'Many reports are being computed in your workspace right now. Try again in a few seconds.',
   'error.REPORT_TIMEOUT': 'The report took too long. Narrow the period or the filter.',
   'error.EXPORT_ROW_LIMIT': 'The report is over the export policy’s row limit. Narrow the grouping or the filter.',

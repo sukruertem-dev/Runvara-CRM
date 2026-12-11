@@ -23,9 +23,15 @@ const propLabel = (key: string, path: string): string => {
   return tOptional(`config.prop.${key}.${prop}`) ?? prop;
 };
 
-export function valueText(v: unknown): string {
+/** `prop` (key and property) lets a property name its own values: the days of the calling hours are numbers. */
+export function valueText(v: unknown, prop = ''): string {
   if (v === null || v === undefined) return t('config.none');
-  if (Array.isArray(v)) return v.length ? v.map((x) => tOptional(`config.value.${String(x)}`) ?? String(x)).join(', ') : t('config.none');
+  const named = (x: unknown): string => {
+    // A list of named things (outcome codes) reads as their names.
+    if (typeof x === 'object' && x !== null) return 'label' in x && typeof x.label === 'string' ? x.label : JSON.stringify(x);
+    return tOptional(`config.value.${prop}.${String(x)}`) ?? tOptional(`config.value.${String(x)}`) ?? String(x);
+  };
+  if (Array.isArray(v)) return v.length ? v.map(named).join(', ') : t('config.none');
   if (typeof v === 'object') return JSON.stringify(v);
   const s = typeof v === 'string' ? v : JSON.stringify(v);
   return tOptional(`config.value.${s}`) ?? s;
@@ -43,8 +49,8 @@ export function PatchList({ configKey, patch, before }: { configKey: string; pat
           <li key={`${op.op}${op.path}`} className="flex flex-wrap items-baseline gap-x-2 rounded-input bg-subtle px-2.5 py-1.5">
             <span className="font-semibold">{propLabel(configKey, op.path)}</span>
             <span className="text-xs text-fg-muted">{t(`config.op.${op.op}`)}</span>
-            {op.op !== 'add' && old !== undefined ? <span className="text-fg-muted line-through">{valueText(old)}</span> : null}
-            {op.op !== 'remove' ? <span>{valueText(op.value)}</span> : <span className="text-fg-muted">{t('config.toDefault')}</span>}
+            {op.op !== 'add' && old !== undefined ? <span className="text-fg-muted line-through">{valueText(old, `${configKey}.${prop}`)}</span> : null}
+            {op.op !== 'remove' ? <span>{valueText(op.value, `${configKey}.${prop}`)}</span> : <span className="text-fg-muted">{t('config.toDefault')}</span>}
           </li>
         );
       })}

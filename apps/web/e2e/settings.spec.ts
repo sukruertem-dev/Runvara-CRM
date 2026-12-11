@@ -234,3 +234,94 @@ test('yönetici ayarları görür ama değiştiremez; temsilci ayarlara giremez'
     await ctx.close();
   }
 });
+
+test('arama saatleri, görüşme sonuçları, dışa aktarma politikası ve saklama süreleri', async ({ page, browser }) => {
+  const ws = await createWorkspace('sets');
+  const as = { token: ws.token };
+  await api('POST', '/v1/onboarding/skip', as);
+  for (const m of ['crm', 'call_center', 'reporting_advanced']) await api('POST', `/v1/modules/${m}/enable`, as);
+  const value = async <T>(key: string): Promise<T> => (await api<{ effective: T }>('GET', `/v1/config/${key}?scope=tenant`, as)).effective;
+  await loginUi(page, ws.email);
+
+  // Calling hours: an empty window cannot be saved.
+  await page.goto('/settings/telephony');
+  const hours = page.getByTestId('hours-form');
+  await hours.getByRole('checkbox', { name: 'Cumartesi' }).click({ timeout: 60_000 });
+  await hours.getByLabel('Bitiş').fill('08:00');
+  await expect(hours.getByRole('alert')).toContainText('başlangıçtan sonra');
+  await expect(hours.getByTestId('hours-save')).toBeDisabled();
+  await hours.getByLabel('Bitiş').fill('18:30');
+  await hours.getByTestId('hours-save').click();
+  await expect(page.getByText('Arama saatleri kaydedildi.').first()).toBeVisible();
+  expect(await value('call_center.calling_hours')).toEqual({ days: [1, 2, 3, 4, 5], from: '09:00', to: '18:30' });
+
+  // Outcomes: rename (the code stays), remove, add at the end and move up; two of the same name are refused.
+  const outcomes = page.getByTestId('outcomes-form');
+  const rows = outcomes.getByTestId('outcome-row');
+  await expect(rows).toHaveCount(6);
+  await rows.first().getByLabel('Sonuç adı').fill('Satış yapıldı');
+  await outcomes.getByRole('button', { name: 'Yanlış numara sonucunu kaldır' }).click();
+  await outcomes.getByTestId('outcome-add').click();
+  await rows.last().getByLabel('Sonuç adı').fill('satış yapıldı');
+  await outcomes.getByTestId('outcomes-save').click();
+  await expect(outcomes.getByRole('alert')).toContainText('aynı olamaz');
+  await rows.last().getByLabel('Sonuç adı').fill('Randevu alındı');
+  await outcomes.getByRole('combobox', { name: 'Ardından: Randevu alındı' }).click();
+  await page.getByRole('option', { name: 'Takip görevi aç' }).click();
+  await outcomes.getByRole('checkbox', { name: 'Not zorunlu: Randevu alındı' }).click();
+  await outcomes.getByRole('button', { name: 'Randevu alındı yukarı taşı' }).click();
+  await outcomes.getByLabel('Mola nedenleri').fill('Mola\nNamaz\n\nmola');
+  await expectNoSeriousA11y(page, 'telephony settings');
+  await outcomes.getByTestId('outcomes-save').click();
+  await expect(page.getByText('Görüşme sonuçları kaydedildi.').first()).toBeVisible();
+  const saved = await value<{ codes: { code: string; label: string }[]; breakReasons: string[] }>('call_center.dispositions');
+  expect(saved.codes[0]).toMatchObject({ code: 'sale', label: 'Satış yapıldı' });
+  expect(saved.codes.map((c) => c.code)).toEqual(['sale', 'interested', 'not_interested', 'support_resolved', 'randevu_alindi', 'support_follow_up']);
+  expect(saved.codes[4]).toEqual({ code: 'randevu_alindi', label: 'Randevu alındı', requiresNote: true, followUp: 'task' });
+  expect(saved.breakReasons).toEqual(['Mola', 'Namaz']);
+
+  // Export policy: reviewed before it is applied.
+  await page.getByRole('link', { name: 'Rapor dışa aktarma' }).first().click();
+  await page.getByTestId('export-enabled').click({ timeout: 60_000 });
+  await page.getByLabel('Bir dosyadaki en çok satır').fill('500');
+  await expectNoSeriousA11y(page, 'export policy');
+  await page.getByTestId('export-policy-save').click();
+  await expect(page.getByTestId('config-review')).toContainText('500');
+  await page.getByTestId('config-apply').click();
+  await expect(page.getByText('Kaydedildi', { exact: true }).first()).toBeVisible();
+  expect(await value('reporting.export_policy')).toEqual({ enabled: true, maxRows: 500, watermark: true });
+
+  // Retention, next to the other personal data work.
+  await page.goto('/settings/data');
+  const retention = page.getByTestId('data-retention');
+  await retention.getByLabel('İçe aktarma dosyaları (gün)').fill('7', { timeout: 60_000 });
+  await expectNoSeriousA11y(page, 'retention');
+  await retention.getByTestId('retention-save').click();
+  await page.getByTestId('config-apply').click();
+  await expect(page.getByText('Kaydedildi', { exact: true }).first()).toBeVisible();
+  expect(await value('privacy.retention')).toEqual({ readNotificationsDays: 180, importFilesDays: 7 });
+
+  // The history reads in words.
+  await page.goto('/settings/history');
+  const pick = async (name: string): Promise<void> => {
+    await page.getByRole('combobox', { name: 'Ayar' }).click({ timeout: 60_000 });
+    await page.getByRole('option', { name }).click();
+  };
+  await pick('Görüşme sonuç kodları');
+  await expect(page.getByTestId('version-1')).toContainText('Satış yapıldı, İlgileniyor, yeniden aranacak');
+  await pick('Arama saatleri');
+  await expect(page.getByTestId('version-1')).toContainText('Pzt, Sal, Çar, Per, Cum');
+
+  // A Manager may not change the policy: the screen says so, or is not offered at all.
+  const manager = await addMember(ws, 'manager', 'Mert Yönetici');
+  const context = await browser.newContext();
+  try {
+    const p = await context.newPage();
+    await loginUi(p, manager.email);
+    await p.goto('/settings/exports');
+    await expect(p.getByText(/görme yetkiniz yok|Admin yetkisi gerekir/)).toBeVisible({ timeout: 60_000 });
+    await expect(p.getByTestId('export-policy-save')).toHaveCount(0);
+  } finally {
+    await context.close();
+  }
+});

@@ -2,6 +2,10 @@
 
 export const transferTr = {
   'config.key.privacy.retention': 'Saklama süreleri',
+  'config.prop.privacy.retention.readNotificationsDays': 'Okunmuş bildirimler (gün)',
+  'config.prop.privacy.retention.importFilesDays': 'İçe aktarma dosyaları (gün)',
+  'data.retention.body': 'Süresi dolanlar her gün kalıcı olarak silinir; süreyi kısaltırsanız eskiler ilk temizlikte gider. Ses kayıtlarının süresi Telefoni, soru geçmişininki AI ayarlarındadır.',
+  'data.retention.range': '{min}–{max} gün',
 
   'palette.results': 'Sonuçlar',
   'palette.allResults': '“{q}” için tüm sonuçlar',
@@ -106,6 +110,10 @@ export const transferTr = {
 
 export const transferEn: Record<keyof typeof transferTr, string> = {
   'config.key.privacy.retention': 'Retention periods',
+  'config.prop.privacy.retention.readNotificationsDays': 'Read notifications (days)',
+  'config.prop.privacy.retention.importFilesDays': 'Import files (days)',
+  'data.retention.body': 'What is older is deleted for good every day; if you shorten a period, older items go at the next clean-up. Call recordings have their period in Telephony, question history in the AI settings.',
+  'data.retention.range': '{min}–{max} days',
 
   'palette.results': 'Results',
   'palette.allResults': 'All results for “{q}”',

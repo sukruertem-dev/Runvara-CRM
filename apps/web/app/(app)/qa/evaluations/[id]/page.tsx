@@ -38,7 +38,7 @@ function Body({ e }: { e: Evaluation }) {
       </div>
       <p className="m-0 mb-4 text-sm text-fg-muted">
         {t('qa.eval.call', { direction: t(e.call.direction === 'in' ? 'dc.call.in' : 'dc.call.out'), when: e.call.startedAt ? dateTime(e.call.startedAt) : '–', talk: String(e.call.talkSec ?? 0) })}
-        {e.call.disposition ? ` · ${e.call.disposition}` : ''}
+        {e.call.dispositionLabel ? ` · ${e.call.dispositionLabel}` : ''}
       </p>
       {e.canScore ? <ScoreForm e={e} /> : <Result e={e} />}
     </>
