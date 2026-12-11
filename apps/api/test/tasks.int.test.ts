@@ -162,9 +162,12 @@ describe('recurring tasks (Faz 2 kabul: DST dahil doğru tarihte yeni örnek)', 
     expect((await c.req('PATCH', path, { active: false })).body).toMatchObject({ active: false });
     await c.post(`/v1/tasks/${String(second?.id)}/transition`, { transitionKey: 'finish' });
     expect(await all()).toHaveLength(2);
+    // Its last task was closed while stopped: resuming makes the next one at once, and only one.
     expect((await c.req('PATCH', path, { active: true })).body).toMatchObject({ active: true });
-    await c.post(`/v1/tasks/${String(second?.id)}/transition`, { transitionKey: 'reopen' });
-    await c.post(`/v1/tasks/${String(second?.id)}/transition`, { transitionKey: 'finish' });
+    expect((await all()).map((x) => [x.occurrenceIndex, x.tagIds])).toEqual([[0, [tag]], [1, [tag]], [2, [tag]]]);
+    // With an open task the series has nothing to make up: stop and resume change nothing.
+    await c.req('PATCH', path, { active: false });
+    await c.req('PATCH', path, { active: true });
     expect(await all()).toHaveLength(3);
     expect((await c.get(`/v1/tasks/${String((await task(c)).id)}/recurrence`)).status).toBe(404);
     const { c: other } = await signupAndLogin(h);

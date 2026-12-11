@@ -1,4 +1,5 @@
 import { recordScope, type RecordResource } from '@flexa/authz';
+import { configKey } from '@flexa/config';
 import type { ReportColumnType, z } from '@flexa/contracts';
 import { sql, type Db, type SQL } from '@flexa/db';
 import type { FieldRegistry } from '@flexa/query-lang';
@@ -38,6 +39,14 @@ export const CALC_PROBE: Calc = { currency: 'XXX', tz: 'UTC', staleDays: 0, serv
 export interface Cx extends Calc {
   t: TenantRequestContext;
 }
+
+/** The workspace's name for an outcome code (call_center.dispositions); null for a code removed since. */
+const dispositionLabel = (k: SQL): SQL => sql`(
+  SELECT x->>'label' FROM jsonb_array_elements(COALESCE(
+    (SELECT v.value->'codes' FROM tenant_settings_head h JOIN tenant_settings v USING (tenant_id, scope_type, scope_id, key, version)
+     WHERE h.scope_type = 'tenant' AND h.key = 'call_center.dispositions'),
+    ${JSON.stringify(configKey('call_center.dispositions')?.default.codes ?? [])}::jsonb)) x
+  WHERE x->>'code' = ${k} LIMIT 1)`;
 
 export interface Dimension {
   key: string;
@@ -439,7 +448,7 @@ const CALLS: Dataset = {
     { key: 'cause', type: 'enum', sql: sql`c.cause`, enumValues: ['completed', 'busy', 'no_answer', 'failed', 'canceled'] },
     userDim('agent', sql`c.agent_user_id`, { summary: 'owner' }),
     { key: 'queue', type: 'text', sql: sql`c.queue_id::text`, label: (k) => sql`(SELECT q.name FROM telephony_queues q WHERE q.id = ${k}::uuid)` },
-    { key: 'disposition', type: 'text', sql: sql`c.disposition_code` },
+    { key: 'disposition', type: 'text', sql: sql`c.disposition_code`, label: dispositionLabel },
     { key: 'segment', type: 'enum', sql: sql`c.customer_segment::text`, enumValues: SEGMENTS, summary: 'segment' },
   ],
   measures: [

@@ -81,13 +81,13 @@ Dönem seçilebilir: son 7/30/90 gün, bu ay, geçen ay, bu çeyrek, bu yıl ya 
   - **Özet ve CSV:** filigranlı CSV yalnızca dışa aktarma izni olan alıcıya eklenir. Diğerleri yalnızca özeti ve nedenini görür.
 
 ## Dışa aktarma politikası
-Ayarlar → Yapılandırma → **Rapor dışa aktarma politikası** (`reporting.export_policy`).
+Ayarlar → Yapılandırma → **Rapor dışa aktarma** (`reporting.export_policy`).
 
 | Alan | Varsayılan | Anlamı |
 |---|---|---|
-| `enabled` | kapalı | Yönetici ve Analist dışa aktarabilir mi (Admin her zaman aktarır) |
-| `maxRows` | 10 000 | Bir dosyadaki en çok satır |
-| `watermark` | açık | Dosyanın ilk satırına çalışma alanı, dışa aktaran (ad, e-posta), zaman ve "Gizli" yazılır |
+| Yönetici ve Analist dışa aktarabilir (`enabled`) | kapalı | Admin her zaman aktarır |
+| Bir dosyadaki en çok satır (`maxRows`) | 10 000 | Admin için de geçerlidir |
+| Filigran (`watermark`) | açık | Dosyanın ilk satırına çalışma alanı, dışa aktaran (ad, e-posta), zaman ve "Gizli" yazılır |
 
 - Politika hem rapor dışa aktarmaya hem liste dışa aktarmaya (görev ve CRM listeleri) uygulanır.
 - Satır sınırını aşan rapor reddedilir. Liste dışa aktarma sınırda durur.

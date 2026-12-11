@@ -10,10 +10,11 @@ import { useDirectorySearch } from '../../../../lib/tasks';
 import { useAddNumber, useCreateProvider, useDnc, useDncWrite, useRemoveExtension, useRemoveNumber, useRotateSecret, useSetExtension, useTelephonyConfig, useTestProvider, type TelephonyConfig } from '../../../../lib/telephony';
 import { PageContainer } from '../../../_components/app-shell';
 import { SettingsGate, SettingsHeader } from '../_parts/settings-nav';
+import { CallingHoursSection, OutcomesSection } from './calling-settings';
 import { ConnectionSection, PoliciesSection, ServiceLevelSection } from './call-center-settings';
 
 // Settings → Telephony (CC-03, A33, docs/p10-plan.md §1–2, §22): providers (webhook CCaaS or Asterisk ARI), DIDs,
-// extensions, do-not-call list.
+// extensions, calling hours, do-not-call list, call outcomes.
 
 export default function TelephonyPage() {
   return (
@@ -35,7 +36,9 @@ function Inner() {
             <Providers cfg={cfg.data} onSecret={setSecret} />
             {cfg.data.providers.length ? <Numbers cfg={cfg.data} /> : null}
             {cfg.data.providers.length ? <Extensions cfg={cfg.data} /> : null}
+            <CallingHoursSection />
             <Dnc />
+            <OutcomesSection />
             {cfg.data.providers.length ? <ConnectionSection cfg={cfg.data} /> : null}
             <PoliciesSection />
             <ServiceLevelSection />

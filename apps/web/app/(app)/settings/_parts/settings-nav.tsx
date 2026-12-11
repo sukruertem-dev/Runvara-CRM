@@ -48,6 +48,7 @@ const GROUPS: readonly { label: MessageKey; items: readonly Item[] }[] = [
       { href: '/settings/data-service', label: 'settings.dataService', anyOf: ['data_service.client.manage'], module: 'data_service' },
       { href: '/settings/quotes', label: 'settings.quotes', anyOf: ['tenant.config.read'], module: 'sales_b2b' },
       { href: '/settings/ai', label: 'settings.ai', anyOf: ['tenant.config.read'], module: 'ai_assistant' },
+      { href: '/settings/exports', label: 'settings.exports', anyOf: ['tenant.config.read'], module: 'reporting_advanced' },
       { href: '/settings/history', label: 'settings.history', anyOf: ['tenant.config.read'] },
       { href: '/settings/transfer', label: 'settings.transfer', anyOf: ['tenant.config.read'] },
     ],

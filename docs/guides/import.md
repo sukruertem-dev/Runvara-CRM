@@ -49,4 +49,4 @@ Ayşe;Yılmaz;ayse@ornek.com.tr;0532 111 22 33;b2b;deniz@firma.com.tr
    - Sunucu yeniden başlarsa iş kaldığı parçadan devam eder.
 3. **Hatalı satırlar:** "Hatalı satırlar (CSV)" dosyasında satır numarası (başlık 1. satırdır), alan ve ileti bulunur. Dosyayı düzeltip yalnızca bu satırları yeniden aktarabilirsiniz.
 
-İçe aktarılan dosyalar saklama süresi dolunca silinir (`privacy.retention.importFilesDays`, varsayılan 30 gün).
+İçe aktarılan dosyalar saklama süresi dolunca silinir (Ayarlar → Veri ve silme → **Saklama süreleri**, varsayılan 30 gün).

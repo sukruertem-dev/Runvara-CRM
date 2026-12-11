@@ -299,6 +299,8 @@ export const CONFIG_KEYS: readonly ConfigKeyDef[] = [
       },
     },
     default: { days: [1, 2, 3, 4, 5, 6], from: '09:00', to: '20:00' },
+    // An empty or reversed window would silently refuse every call.
+    check: (v) => ((v.from as string) < (v.to as string) ? [] : [{ path: '/to', message: 'must be later than from' }]),
   },
   {
     key: 'call_center.dispositions',
@@ -338,6 +340,10 @@ export const CONFIG_KEYS: readonly ConfigKeyDef[] = [
       ],
       wrapUpSeconds: 120,
       breakReasons: ['Mola', 'Yemek', 'Toplantı', 'Eğitim'],
+    },
+    check: (v) => {
+      const codes = (v.codes as { code: string }[]).map((c) => c.code);
+      return codes.flatMap((c, i) => (codes.indexOf(c) < i ? [{ path: `/codes/${String(i)}/code`, message: `duplicate code ${c}` }] : []));
     },
   },
   {

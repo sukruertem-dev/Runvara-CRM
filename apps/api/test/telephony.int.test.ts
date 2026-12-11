@@ -275,7 +275,11 @@ describe('click-to-call (CC-06, AC-G7-5, SCN-19)', () => {
       ok(await w.c.post(`${T}/dnc`, { number: '0532 444 55 66', reason: 'Müşteri istedi' }), 201);
       expect((await dial(w.agent.c)).body.code).toBe('DNC_LISTED');
       ok(await w.c.req('DELETE', `${T}/dnc/${encodeURIComponent('+905324445566')}`));
-      ok(await w.c.req('PUT', '/v1/config/call_center.calling_hours?scope=tenant', { value: { days: [1, 2, 3, 4, 5, 6, 7], from: '00:00', to: '00:00' } }, { 'if-match': '1' }));
+      // An empty window is refused; closed means: not today (yesterday only, in the workspace's time zone).
+      const empty = await w.c.req('PUT', '/v1/config/call_center.calling_hours?scope=tenant', { value: { days: [1, 2, 3, 4, 5, 6, 7], from: '00:00', to: '00:00' } }, { 'if-match': '1' });
+      expect(empty.body).toMatchObject({ code: 'CONFIG_INVALID' });
+      const yesterday = ((new Date(Date.now() + 3 * 3600_000).getUTCDay() + 5) % 7) + 1;
+      ok(await w.c.req('PUT', '/v1/config/call_center.calling_hours?scope=tenant', { value: { days: [yesterday], from: '00:00', to: '00:01' } }, { 'if-match': '1' }));
       expect((await dial(w.agent.c)).body.code).toBe('OUTSIDE_CALLING_HOURS');
       ok(await w.c.req('PUT', '/v1/config/call_center.calling_hours?scope=tenant', { value: { days: [1, 2, 3, 4, 5, 6, 7], from: '00:00', to: '23:59' } }, { 'if-match': '2' }));
       const placed = ok(await dial(w.agent.c), 201);

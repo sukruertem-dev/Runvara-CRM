@@ -46,7 +46,8 @@
 | Teklif çıktısı | Teklif şablonu |
 | Kural: tetik, koşul, eylem | Otomasyon kuralları |
 | Hedef süreler ve mesai | SLA ve çalışma takvimleri |
-| Santral, numara, dahili, ses kaydı | Telefoni |
+| Santral, numara, dahili, arama saatleri, görüşme sonuçları, ses kaydı | Telefoni |
+| Raporu ve listeyi dosya olarak alma | Rapor dışa aktarma |
 | Dış sistemler | Webhook ve API anahtarları, Data Servisi |
 | Kimin neyi ne zaman değiştirdiği ve geri alma | Yapılandırma geçmişi |
 | Ayarları başka çalışma alanına taşıma | İçe/dışa aktarma |
@@ -55,21 +56,20 @@
 1. Telefoni ekranında sağlayıcıyı, numaraları ve dahilileri tanımlayın ([webhook](../integrations/webhook-pbx.md), [Asterisk](../integrations/asterisk.md)).
 2. Ses kaydı ve canlı izleme siz açana kadar kapalıdır. Açmadan önce aydınlatma ve anons yükümlülüklerini [uyum listesinden](../security/compliance-checklist.md) gözden geçirin.
 3. Canlı izlemede temsilciye her zaman bildirim gider.
+4. **Arama saatleri:** giden aramalar ve kampanya aramaları yalnız bu gün ve saatlerde başlar. Saat dilimi Ayarlar → Genel'dedir.
+5. **Görüşme sonuçları ve molalar:** temsilcinin seçtiği sonuçlar, sonuçtan sonra açılan görev ya da geri arama, görüşme sonrası süre ve mola nedenleri. Bir sonucu kaldırmadan önce düşünün: eski görüşmelerde ve raporlarda kısa koduyla görünür.
 
 ## Kişisel veri (KVKK)
 - **Ayarlar → Veri ve silme:** çalışma alanının dışa aktarılması, kişi silme, çalışma alanını kapatma.
+- **Saklama süreleri** aynı ekrandadır: okunmuş bildirimler ve içe aktarma dosyaları süresi dolunca her gün silinir. Ses kayıtlarının süresi Telefoni, soru geçmişininki AI ayarlarındadır.
 - Müşterinin veri kopyası ve anonimleştirilmesi müşteri kaydından yapılır.
 - Ayrılan çalışan için önce [devir](manager.md#ayrılan-kullanıcı-devri), sonra silme.
 
-## Yalnız API ile
-Bu işlerin ekranı henüz yoktur ([yol haritası](../roadmap.md)). [API koleksiyonunu](../api/flexa.postman_collection.json) Postman ya da Bruno'ya alın, kendi kullanıcınızla giriş isteğini çalıştırın.
+## Rapor dışa aktarma
+**Ayarlar → Rapor dışa aktarma:** Yönetici ve Analist'in dosya alması siz açana kadar kapalıdır. Satır sınırı ve filigran da buradadır ([ayrıntı](reports.md#dışa-aktarma-politikası)).
 
-| İş | Uç |
-|---|---|
-| Görüşme sonuç kodları | `PUT /v1/config/call_center.dispositions?scope=tenant` |
-| Arama saatleri | `PUT /v1/config/call_center.calling_hours?scope=tenant` |
-| Rapor dışa aktarma politikası | `PUT /v1/config/reporting.export_policy?scope=tenant` |
-| Saklama süreleri | `PUT /v1/config/privacy.retention?scope=tenant` |
+## API ile yapılandırma
+Ayarlar API'den de yazılabilir: `PUT /v1/config/{anahtar}?scope=tenant`. [API koleksiyonunu](../api/flexa.postman_collection.json) Postman ya da Bruno'ya alın, kendi kullanıcınızla giriş isteğini çalıştırın.
 
 Yapılandırma yazarken önce `GET` ile değeri ve sürümünü alın, sürümü `If-Match` başlığıyla gönderin. Başka biri arada değiştirdiyse `412` alırsınız.
 

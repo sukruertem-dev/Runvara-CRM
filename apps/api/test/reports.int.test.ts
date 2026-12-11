@@ -46,7 +46,7 @@ async function setup() {
   return { ...admin, team, mgr, rep, other, analyst };
 }
 type W = Awaited<ReturnType<typeof setup>>;
-const setConfig = async (w: W, key: string, value: Json) => {
+const setConfig = async (w: Pick<W, 'c'>, key: string, value: Json) => {
   const cur = ok(await w.c.get(`/v1/config/${key}?scope=tenant`));
   return ok(await w.c.req('PUT', `/v1/config/${key}?scope=tenant`, { value }, { 'if-match': String((cur.version as number | undefined) ?? 0) }));
 };
@@ -423,6 +423,15 @@ describe('call metrics (CC-19)', () => {
     expect(section(more).totals).toEqual([3, 2, 1, 50, 1, 33.33]);
     const disp = ok(await run(admin.c, { dataset: 'calls', measures: ['count'], groupBy: [{ field: 'disposition' }], filter: 'disposition IS NOT EMPTY' }));
     expect(rowsOf(section(disp))).toEqual([['sale', 1]]);
+    // The outcome reads by the workspace's name for it: the default, then the Admin's; a removed one by its code.
+    // (Each time another filter: results are cached for two minutes.)
+    const outcome = async (minTalk: number) => ((section(ok(await run(admin.c, { dataset: 'calls', measures: ['count'], groupBy: [{ field: 'disposition' }], filter: `disposition IS NOT EMPTY AND talkSec > ${String(minTalk)}` }))).rows as Json[])[0]?.labels);
+    expect(await outcome(1)).toEqual(['Satış']);
+    const code = { code: 'sale', label: 'Satış yapıldı', requiresNote: false, followUp: 'none' };
+    await setConfig(admin, 'call_center.dispositions', { codes: [code] });
+    expect(await outcome(2)).toEqual(['Satış yapıldı']);
+    await setConfig(admin, 'call_center.dispositions', { codes: [{ ...code, code: 'other' }] });
+    expect(await outcome(3)).toEqual([null]);
     // The agent sees their own calls only; the ready report is there with the call center on.
     const own = ok(await run(agent.c, { dataset: 'calls', measures: ['count', 'answered', 'ahtSec'] }));
     expect(own.scope).toBe('own');

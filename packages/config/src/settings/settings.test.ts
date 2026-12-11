@@ -79,6 +79,14 @@ describe('registry', () => {
     expect(check('currency', { code: 'XYZ' })).toEqual([{ path: '/code', message: 'unknown ISO 4217 currency' }]);
   });
 
+  it('rejects an empty calling window and a repeated outcome code', () => {
+    expect(check('call_center.calling_hours', { from: '18:00', to: '09:00' })).toEqual([{ path: '/to', message: 'must be later than from' }]);
+    expect(check('call_center.calling_hours', { from: '10:00' })).toEqual([]);
+    const code = { code: 'sale', label: 'Satış', requiresNote: false, followUp: 'none' };
+    expect(check('call_center.dispositions', { codes: [code, { ...code, label: 'Yeni satış' }] })).toEqual([{ path: '/codes/1/code', message: 'duplicate code sale' }]);
+    expect(check('call_center.dispositions', { codes: [code] })).toEqual([]);
+  });
+
   it('rejects a brand color that fails contrast', () => {
     expect(check('brand', { accent: '#FFFF00' })).toEqual([{ path: '/accent', message: 'BRAND_CONTRAST_UNSATISFIABLE' }]);
     expect(check('brand', { accent: '#0F766E' })).toEqual([]);
