@@ -226,3 +226,14 @@ describe('properties', () => {
     );
   });
 });
+
+// The rules the task form builds for days that some months lack (apps/web/lib/recurrence.ts).
+describe('last valid day of the month', () => {
+  it('the 31st falls on the last day of shorter months, the 30th on 28/29 February', () => {
+    const days = (rule: string, start: string, n: number) => series(spec(rule, start, 'UTC'), n).map((d) => d.slice(0, 10));
+    expect(days('FREQ=MONTHLY;BYMONTHDAY=28,29,30,31;BYSETPOS=-1', '2027-01-31T09:00', 4)).toEqual(['2027-01-31', '2027-02-28', '2027-03-31', '2027-04-30']);
+    expect(days('FREQ=MONTHLY;BYMONTHDAY=28,29,30;BYSETPOS=-1', '2028-01-30T09:00', 3)).toEqual(['2028-01-30', '2028-02-29', '2028-03-30']);
+    expect(days('FREQ=MONTHLY;INTERVAL=2;BYMONTHDAY=28,29,30,31;BYSETPOS=-1;UNTIL=20270601T235959', '2027-01-31T23:59', 9)).toEqual(['2027-01-31', '2027-03-31', '2027-05-31']);
+    expect(days('FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=28,29;BYSETPOS=-1', '2028-02-29T09:00', 3)).toEqual(['2028-02-29', '2029-02-28', '2030-02-28']);
+  });
+});

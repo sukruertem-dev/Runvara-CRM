@@ -190,6 +190,8 @@ function assertAssignable(t: TenantRequestContext, owner: { type: 'user' | 'queu
   }
 }
 
+const seriesView = (s: typeof schema.taskSeries.$inferSelect) => ({ id: s.id, rrule: s.rrule, dtstartLocal: s.dtstartLocal, tzid: s.tzid, catchUp: s.catchUp, active: s.active });
+
 @Injectable()
 export class TasksService {
   constructor(@Inject(DB) private readonly db: DbHandle, private readonly quota: QuotaService) {}
@@ -645,7 +647,30 @@ export class TasksService {
       }).returning(), 'series');
       const taskId = await this.insertTask(tx, t, body.task, { seriesId: series.id, occurrenceIndex: 0, dueAt: first });
       const firstTask = toView(await this.readRow(tx, t, taskId), await this.viewContext(tx));
-      return { id: series.id, rrule: series.rrule, dtstartLocal: series.dtstartLocal, tzid: series.tzid, catchUp: series.catchUp, active: series.active, firstTask };
+      return { ...seriesView(series), firstTask };
+    });
+  }
+
+  private async seriesOf(tx: Db, row: TaskRow) {
+    const [series] = row.series_id ? await tx.select().from(schema.taskSeries).where(eq(schema.taskSeries.id, row.series_id)) : [];
+    if (!series) throw new ProblemError('NOT_FOUND', 'the task does not repeat');
+    return series;
+  }
+
+  async recurrence(t: TenantRequestContext, id: string) {
+    return this.db.withTenant(this.ctx(t), async (tx) => seriesView(await this.seriesOf(tx, await this.readRow(tx, t, id))));
+  }
+
+  /** Stops or resumes the series from any of its tasks; who may update the task may do it. */
+  async setRecurrence(t: TenantRequestContext, id: string, active: boolean) {
+    return this.db.withTenant(this.ctx(t), async (tx) => {
+      const row = await this.readRow(tx, t, id, { forUpdate: true });
+      const series = await this.seriesOf(tx, row);
+      await assertCan(tx, t, TASK_SHAPE, row.id, 'update');
+      if (series.active === active) return seriesView(series);
+      await tx.update(schema.taskSeries).set({ active }).where(eq(schema.taskSeries.id, series.id));
+      await recordActivity(tx, t, { type: 'task', id, kind: 'field_changed', diff: { recurrence: { from: series.active, to: active } } });
+      return seriesView({ ...series, active });
     });
   }
 
@@ -663,7 +688,7 @@ export class TasksService {
     if (!initial) return;
     const shift = row.start_at && row.due_at ? row.due_at.getTime() - row.start_at.getTime() : null;
     const position = keyBetween(await this.lastPosition(tx, initial.id), null);
-    await tx.execute(sql`
+    const made = await tx.execute<{ id: string }>(sql`
       INSERT INTO tasks (tenant_id, title, description, description_text, workflow_id, status_id, priority, owner_type, owner_id,
                          owner_user_id, queue_id, assignee_user_id, start_at, due_at, estimate_minutes, parent_id, position,
                          related_type, related_id, segment, series_id, occurrence_index, custom, created_by, updated_by)
@@ -672,7 +697,12 @@ export class TasksService {
              estimate_minutes, parent_id, ${position}, related_type, related_id, segment, series_id, ${next.index}, custom,
              ${t.principal.userId}, ${t.principal.userId}
       FROM tasks WHERE id = ${row.id}
-      ON CONFLICT (tenant_id, series_id, occurrence_index) WHERE series_id IS NOT NULL DO NOTHING`);
+      ON CONFLICT (tenant_id, series_id, occurrence_index) WHERE series_id IS NOT NULL DO NOTHING RETURNING id`);
+    const id = made.rows[0]?.id;
+    if (!id) return; // the occurrence already exists
+    await tx.execute(sql`INSERT INTO task_tags (tenant_id, task_id, tag_id) SELECT tenant_id, ${id}, tag_id FROM task_tags WHERE task_id = ${row.id}`);
+    // A new task like any other: its timeline, webhooks, rules and SLA start with it.
+    await recordActivity(tx, t, { type: 'task', id, kind: 'created' });
   }
 
   // ---------------------------------------------------------------- helpers
