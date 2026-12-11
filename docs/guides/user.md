@@ -14,7 +14,10 @@ Açık, size atanmış ve geciken işleriniz ile modüllerinize göre kartlar. K
 - Görünümler: liste, Kanban, tablo, takvim ve Gantt.
 - Durum değiştirmek için duruma basın; yalnız izin verilen adımlar listelenir.
 - Birden çok görev seçince toplu işlem çubuğu açılır. Toplu işlemler geri alınabilir.
-- Tekrarlayan bir görevi bitirince serinin sıradaki görevi açılır.
+- **Tekrar:** yeni görev formunda bitiş tarihi seçin, sonra günlük, iş günleri, haftalık, aylık ya da yıllık tekrarı belirleyin. İsterseniz aralık ve son tarih verin.
+  - Görevi bitirince sıradaki görev aynı atanan, öncelik ve etiketlerle açılır. Geçmişte kalan tarihler atlanır.
+  - Ayın 29, 30 ya da 31'ine kurulan aylık tekrar, kısa aylarda ayın son gününe düşer.
+  - Durdurmak için görevi açıp **Tekrarı durdur** deyin; aynı yerden sürdürebilirsiniz. Görevi silmek de seriyi bitirir.
 
 ## Müşteriler ve satış
 - **CRM:** firmalar, kişiler, adaylar, fırsatlar ve talepler. Fırsatları panoda aşamadan aşamaya sürükleyin ya da klavyeyle taşıyın.

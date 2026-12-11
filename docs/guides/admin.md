@@ -66,7 +66,6 @@ Bu işlerin ekranı henüz yoktur ([yol haritası](../roadmap.md)). [API koleksi
 
 | İş | Uç |
 |---|---|
-| Tekrarlayan görev serisi | `POST /v1/task-series` |
 | Görüşme sonuç kodları | `PUT /v1/config/call_center.dispositions?scope=tenant` |
 | Arama saatleri | `PUT /v1/config/call_center.calling_hours?scope=tenant` |
 | Rapor dışa aktarma politikası | `PUT /v1/config/reporting.export_policy?scope=tenant` |
