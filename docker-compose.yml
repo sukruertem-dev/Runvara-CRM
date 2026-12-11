@@ -167,6 +167,22 @@ services:
       timeout: 3s
       retries: 30
 
+  # P13d (docs/guides/demo.md): the fake PBX of the demo call centres (`pnpm demo`, `pnpm demo:call`). No public port, and
+  # not part of docker-compose.prod.yml.
+  demo-pbx:
+    image: flexa-api:local
+    profiles: ["demo"]
+    command: ["node", "dist/demo-pbx.js"]
+    environment:
+      <<: *api-env
+      DEMO_API_URL: http://api:4000
+    depends_on:
+      api: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4700/readyz"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
 
   # P12a (ADR-0025, docs/ai/sizing.md): a local model server for the AI assistant, CPU only. Not started unless asked:
   #   docker compose --profile ai up -d ollama ollama-pull     # then set AI_BASE_URL=http://ollama:11434

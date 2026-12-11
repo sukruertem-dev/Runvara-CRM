@@ -1,6 +1,6 @@
 # Domain Olay Kataloğu
 
-> Faz 0 + G0 · 2026-11-20 · Altyapı: ADR-0006 (outbox), ADR-0007 (SSE). Tipler `packages/events` içinde Zod şemalarıyla sürümlenir. Ad biçimi `<kaynak>.<geçmiş zaman fiili>`; geriye uyumsuz değişiklik `version` artırır.
+> Faz 0 + G0 · 2026-11-20 · Altyapı: ADR-0006 (outbox), ADR-0007 (SSE). Zarfın şeması `packages/contracts/src/events.ts` içindedir. Ad biçimi `<kaynak>.<geçmiş zaman fiili>`; geriye uyumsuz değişiklik `version` artırır.
 
 ## Zarf
 

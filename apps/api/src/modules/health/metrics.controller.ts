@@ -67,8 +67,9 @@ export class MetricsController implements OnModuleDestroy {
       const counts = await Promise.all(this.queues.map(async (q) => ({ name: q.name, c: await q.getJobCounts('wait', 'active', 'delayed', 'failed') })));
       const series = counts.flatMap(({ name, c }) => Object.entries(c).map(([state, n]) => ({ labels: { queue: name, state }, value: n })));
       out.push(...gauge('flexa_queue_jobs', 'Jobs per queue and state (BullMQ).', series));
-      // The SLA check runs every minute; its last success says whether the SLA worker is alive.
-      const [last] = await this.slaQueue.getJobs(['completed'], 0, 0, false);
+      // The SLA check runs every minute. Its queue also carries the digest, usage and call jobs: only the `check` job
+      // says whether SLA clocks are being looked at (the queue keeps its last 100 completed jobs).
+      const last = (await this.slaQueue.getJobs(['completed'], 0, 99, false)).find((j) => j.name === 'check');
       const age = last?.finishedOn ? (Date.now() - last.finishedOn) / 1000 : Number.NaN;
       out.push(...gauge('flexa_sla_check_last_success_age_seconds', 'Seconds since the SLA check last completed (NaN: never).', [{ value: age }]));
     }

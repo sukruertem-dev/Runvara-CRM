@@ -92,7 +92,8 @@ export async function seedTasksSql(ws: Workspace, count: number): Promise<void> 
     INSERT INTO tasks (tenant_id, title, workflow_id, status_id, priority, owner_type, owner_id, position, created_by)
     SELECT w.tenant_id, 'Görev ' || lpad(g::text, 5, '0'), w.id, s.id, g % 5, 'user', '${ws.userId}', 'b' || lpad(g::text, 6, '0'), '${ws.userId}'
     FROM workflows w JOIN statuses s ON s.workflow_id = w.id AND s.is_initial, generate_series(1, ${String(count)}) g
-    WHERE w.tenant_id = '${tenant.id}' AND w.resource_type = 'task' AND w.is_default`;
+    WHERE w.tenant_id = '${tenant.id}' AND w.resource_type = 'task' AND w.is_default;
+    ANALYZE tasks`; // a bulk load leaves the planner without statistics until autovacuum runs (up to a minute)
   execFileSync('docker', ['compose', 'exec', '-T', 'postgres', 'psql', '-U', 'postgres', '-d', 'flexa', '-v', 'ON_ERROR_STOP=1', '-q', '-c', sql], {
     cwd: resolve(__dirname, '../../../..'),
     stdio: 'pipe',

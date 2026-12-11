@@ -1,5 +1,23 @@
 # İlerleme
 
+## P13d — F8 + G10: belgeler, demo ve 1.0.0 · 2026-12-10 · ✅ (CI PR'da çalışacak)
+
+> `docs/p13-plan.md` (P13d). Faz planının son adımı. Bilinen sınırlar ve sonraki işler: `docs/roadmap.md`.
+
+### Yapılanlar
+- **Demo:** `pnpm demo` üç çalışma alanı kurar (karma, yalnız B2B, yalnız B2C); karma alanın kişileri Matris B'dir. `pnpm demo:call` sahte santralden canlı gelen arama oynatır (B193).
+- **E2E:** talep → SLA ihlali → eskalasyon; görev → iş akışı → tekrar.
+- **Belgeler:** README ve mimari gerçek yapıya göre; Admin, çağrı temsilcisi, kullanıcı, geliştirici, demo ve webhook santral kılavuzları; API koleksiyonu (B195); yol haritası.
+- **Sürüm:** 1.0.0 tek kaynaktan (B194), `CHANGELOG.md`, sürüm notu ve var olan çalışma alanlarının geçiş planı.
+- **Düzeltme:** SLA denetiminin son başarı metriği aynı kuyruktaki başka işleri de sayıyordu; yalnız SLA denetimi durursa alarm çalmazdı.
+- **Düzeltme:** tek segmentli kişinin menüsü diğer segmentin ekranlarını da gösteriyordu (Matris C).
+- **Düzeltme:** otomasyon bildiriminde kuralın mesajı panelde görünmüyordu.
+- **Düzeltme:** Windows'ta temiz klon açılmıyordu; kabuk betikleri artık LF'ye sabit.
+- **Bulgu:** kişinin rol ve segment ataması, tekrarlayan seri ve dört ayar yalnız API'dedir; satış modunu genişletmek var olan üyelere segment vermez. Yol haritasının ilk sırasındadır.
+
+### Testler
+- API: `demo` (7), `metrics` (3). E2E: `service` (2).
+
 ## P13c — F8 + G10: dayanıklılık ve işletim · 2026-12-09 · ✅ (CI PR'da çalışacak)
 
 > `docs/p13-plan.md` (P13c). Sırada P13d (belgeler ve sürüm).

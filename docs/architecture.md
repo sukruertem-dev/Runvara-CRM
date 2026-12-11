@@ -1,6 +1,6 @@
 # Flexa Mimari Dokümanı
 
-> Durum: **Faz 0 + G0 çıktısı (taslak, onay bekliyor)** · Tarih: 2026-11-20
+> Durum: **1.0.0 sürümündeki gerçek yapı** (P13d) · Tarih: 2026-12-10
 > Kaynak gereksinimler: `CRM_TASK_PLATFORM_PROMPT.md` (Bölüm 1–12). Kararların gerekçeleri `docs/adr/` altındadır.
 
 ## 1. Sistem bağlamı
@@ -8,41 +8,37 @@
 ```mermaid
 flowchart LR
   subgraph Clients
-    W[Web app<br/>Next.js]:::c
-    O[Operator console<br/>Next.js]:::c
+    W[Tarayıcı]:::c
     PBX[Santral / CCaaS]:::x
-    IVR[IVR / santral<br/>Data Servisi istemcisi]:::x
+    IVR[IVR<br/>Data Servisi istemcisi]:::x
     EXT[Dış sistemler<br/>API anahtarı / webhook]:::x
   end
   subgraph Flexa
-    API[apps/api<br/>NestJS + Fastify<br/>REST + SSE]
-    DS[Data Servisi<br/>/dataservice/v1<br/>apps/api içinde ayrı modül]
-    TG[apps/telephony-gateway<br/>adaptörler ARI / webhook]
-    WK[apps/worker<br/>BullMQ işçileri]
-    RL[outbox relay<br/>apps/worker içinde]
-    AI[LLM Gateway<br/>packages/ai-gateway]
+    WEB[apps/web<br/>Next.js<br/>tenant arayüzü ve /operator]
+    API[api<br/>apps/api<br/>REST, SSE, Data Servisi]
+    AUT[automation<br/>apps/api, EVENT_CONSUMERS<br/>otomasyon, SLA, zamanlanmış işler]
+    WK[worker<br/>apps/worker<br/>outbox relay, e-posta]
   end
   subgraph Data
     PG[(PostgreSQL 18<br/>RLS)]
     RD[(Redis 7<br/>önbellek, kuyruk, pub/sub)]
-    S3[(S3 uyumlu<br/>MinIO dev)]
-    MS[Model sunucusu<br/>Ollama / vLLM]
+    S3[(S3 uyumlu<br/>SeaweedFS)]
+    MS[Model sunucusu<br/>isteğe bağlı]
   end
-  W -->|HTTPS + SSE| API
-  O -->|HTTPS| API
-  PBX -->|ARI/ESL, webhook| TG
-  IVR -->|mTLS / API anahtarı| DS
+  W -->|HTTPS + SSE| WEB --> API
+  PBX -->|imzalı webhook| API
+  AUT -->|ARI WebSocket| PBX
+  IVR -->|API anahtarı| API
   EXT --> API
   API --> PG & RD & S3
-  DS --> PG & RD
-  TG -->|normalize olay| RD
-  TG --> PG
-  WK --> PG & RD & S3
-  RL --> PG & RD
-  WK --> AI --> MS
+  AUT --> PG & RD & S3
+  WK --> PG & RD
+  API & AUT -->|packages/ai-gateway| MS
   classDef c fill:#fff,stroke:#2B2D31
   classDef x fill:#ECE8DF,stroke:#2B2D31
 ```
+
+`api` ve `automation` aynı imajdır; farkı `EVENT_CONSUMERS` değişkenidir. Böylece iş mantığı tek yerde kalır ve iki süreç ayrı ölçeklenir.
 
 ## 2. Teknoloji kararları (özet)
 
@@ -59,50 +55,45 @@ flowchart LR
 | Kimlik | argon2id, kısa ömürlü erişim JWT (EdDSA, 10 dk) + httpOnly döner refresh çerezi, TOTP, OIDC (openid-client), SAML (G1) | 0009 |
 | Yetki | Merkezi motor `can()` + aynı kuraldan SQL predicate; RLS son savunma hattı | 0004 |
 | Sorgu dili | **RQL** (Flexa Query Language): el yazımı lexer/parser → AST → parametreli SQL | 0008 |
-| Dosya | S3 uyumlu (MinIO dev), imzalı URL, tenant ön eki | 0013 |
+| Dosya | S3 uyumlu (yerelde ve tek sunucuda SeaweedFS), imzalı URL, tenant ön eki | 0013 |
 | Gözlemlenebilirlik | Pino, OpenTelemetry (OTLP), `/healthz`, `/readyz` | 0001 |
-| Test | Vitest, Testcontainers (PG + Redis), Playwright, fast-check (property/fuzz), k6 | 0001 |
+| Test | Vitest, Testcontainers (PG + Redis), Playwright, fast-check (property/fuzz) | 0001 |
 | Telefoni | `TelephonyProvider` arayüzü; ilk adaptörler Asterisk ARI + genel webhook CCaaS; simülatör | 0015 |
 | AI | `packages/ai-gateway` (OpenAI uyumlu iç arayüz); model seçimi G11'de ADR ile | 0022 |
 
 ## 3. Monorepo yapısı
 
 ```text
-flexa/
-├─ apps/
-│  ├─ api/                    # NestJS + Fastify: REST, SSE, Data Servisi, OpenAPI
-│  │  └─ src/modules/<modül>/ # her iş modülü: controller, service, repository, dto (zod)
-│  ├─ worker/                 # BullMQ işçileri, outbox relay, zamanlanmış işler, SLA, AI işleri
-│  ├─ telephony-gateway/      # santral bağlantıları (ARI/ESL websocket'leri, webhook alıcıları)
-│  ├─ web/                    # tenant kullanıcı arayüzü (Next.js)
-│  └─ operator/               # Platform Operatörü konsolu (ayrı alan adı, ayrı oturum)
-├─ packages/
-│  ├─ db/                     # Drizzle şeması, SQL migration'ları, RLS politikaları, seed
-│  ├─ contracts/              # Zod şemaları (API girdi/çıktı), OpenAPI üretimi, hata kodları
-│  ├─ authz/                  # can(), predicate üretici, kapsam çözümleme, alan politikası
-│  ├─ modules/                # modül manifestleri, kayıt defteri, bağımlılık grafiği
-│  ├─ config/                 # env doğrulama (Zod), katmanlı yapılandırma, JSON Schema'lar
-│  ├─ security/               # argon2id, JWT (EdDSA), TOTP, zarf şifreleme, CSRF (P1'de eklendi)
-│  ├─ events/                 # olay kataloğu tipleri, outbox yazıcı, olay zarfı
-│  ├─ query-lang/             # RQL lexer, parser, AST, SQL derleyici
-│  ├─ formula/                # güvenli formül değerlendirici (custom field)
-│  ├─ workflow/               # durum makinesi motoru
-│  ├─ automation/             # kural motoru (trigger → koşul → aksiyon)
-│  ├─ sla/                    # çalışma saati / tatil / milestone hesaplayıcı
-│  ├─ telephony/              # TelephonyProvider, normalize olay şeması, adaptörler, simülatör
-│  ├─ ai-gateway/             # LLM Gateway, temizleyici, doğrulayıcı, adaptörler
-│  ├─ i18n/                   # ICU mesajları (tr, en), eksik çeviri denetimi
-│  ├─ ui/                     # tasarım sistemi; tokens.json → CSS değişkenleri → Tailwind preset
-│  ├─ brand/                  # logo SVG'leri, favicon, PWA ikonları
-│  └─ test-utils/             # Testcontainers kurulumları, tenant fabrikaları, matris test üretici
-├─ docs/                      # ADR, mimari, ER, API, olaylar, riskler, varsayımlar, ilerleme
-├─ infra/                     # docker-compose, Dockerfile'lar, örnek üretim (Compose/Helm)
-└─ scripts/                   # contrast-report, matris→test üretimi vb. yardımcılar
+apps/
+  api/            NestJS + Fastify: REST, SSE, Data Servisi, operatör API'si, otomasyon tüketicileri
+    src/modules/  iş modülleri (auth, access, tasks, crm, quotes, customers, telephony, dialer, qa, reports, ai, …)
+    src/seed/     demo tohumları ve sahte santral
+  worker/         outbox relay ve e-posta
+  web/            Next.js: tenant arayüzü; operatör konsolu /operator altında
+packages/
+  db/             şema, SQL göçleri, RLS, withTenant, işletme araçları (yedek doğrulama, anahtar döndürme)
+  contracts/      Zod sözleşmeleri, uç kataloğu, hata kodları, OpenAPI
+  authz/          can(), predicate(), alan politikası; matristen üretilir
+  modules/        modül kataloğu, planlar, bağımlılık grafiği
+  config/         ortam değişkeni doğrulaması
+  security/       argon2id, JWT, TOTP, zarf şifreleme
+  query-lang/     RQL: ayrıştırıcı, SQL derleyici
+  formula/        özel alan formülleri
+  workflow/       durum makinesi ve bağımlılık grafiği
+  recurrence/     tekrar kuralları (RRULE, saat dilimi)
+  sla/            çalışma takvimi ve SLA hesabı
+  tabular/        CSV ve Excel okuma, yazma
+  telephony/      TelephonyProvider, Asterisk ve webhook uyarlayıcıları, simülatör
+  ai-gateway/     model istemcisi, temizleyici, yanıt doğrulayıcı, eval
+  ui/  brand/     tasarım sistemi, token'lar, logo
+infra/            Dockerfile'lar, Caddy, yedekleme, alarm kuralları
+scripts/          denetimler ve üreticiler (pnpm check), demo, ölçüm
+docs/             ADR, kılavuzlar, işletme, güvenlik
 ```
 
 **Modül sınırı kuralları**
 
-1. `apps/*` birbirini import etmez; ortak kod `packages/*` içindedir.
+1. `apps/*` birbirini import etmez (E2E testleri dahil); ortak kod `packages/*` içindedir.
 2. Veritabanına yalnızca `packages/db` üzerinden erişilir; bir modül başka modülün tablosuna **yazmaz**, yalnızca o modülün servis arayüzünü çağırır veya olayına abone olur.
 3. Yetki kararı yalnızca `packages/authz` üzerinden verilir (yeni yetki mantığı başka yerde yazılmaz).
 4. Bir modülün API rotaları, menü öğeleri, izinleri ve işleri yalnızca manifestinde bildirilir (`packages/modules`), modül kapısı merkezi olarak uygular.
@@ -146,25 +137,25 @@ sequenceDiagram
 | `flexa_owner` | Migration'lar | Tabloların sahibi; uygulama asla bu rolle bağlanmaz |
 | `flexa_app` | API ve worker iş işleme | `NOBYPASSRLS`, tablo sahibi değil, tüm tenant tablolarında `FORCE ROW LEVEL SECURITY` |
 | `flexa_relay` | Outbox relay | `BYPASSRLS` ama yalnızca `outbox_events` üzerinde `SELECT, UPDATE` izni |
-| (çözümleyiciler) | Kimlik/tenant çözümü | Ayrı rol yerine `app` şemasındaki dar kapsamlı `SECURITY DEFINER` fonksiyonları (`find_user_for_login`, `list_my_tenants`, `find_refresh_token`, `consume_email_token`, `find_invitation`, `resolve_sso_provider`, G7'de `resolve_tenant_by_did`); sahipleri `flexa_owner`, `flexa_app` yalnızca EXECUTE iznine sahip. Kullanıcıya bağlı olanlar parametre yerine `app.user_id()` kullanır (P1 kararı) |
-| `flexa_platform` | Operatör konsolu | Tenant meta tabloları; tenant iş verisine erişimi yok (destek erişimi `support_access_grants` ile, süreli) |
-| `flexa_readonly` | Raporlama read-replica | Salt okuma, RLS açık |
+| (çözümleyiciler) | Kimlik, tenant ve sistem işleri | Ayrı rol yerine `app` şemasındaki dar kapsamlı `SECURITY DEFINER` fonksiyonları; sahipleri `flexa_owner`, `flexa_app` yalnızca EXECUTE iznine sahip. Kullanıcıya bağlı olanlar parametre yerine `app.user_id()` kullanır |
+
+- **Operatör konsolu** ayrı bir veritabanı rolü kullanmaz: `flexa_app` ile çalışır, operatörlük `platform_operators` tablosundan doğrulanır ve platform işlemleri definer fonksiyonlarından geçer. Tenant verisine yalnız süreli destek erişimiyle girilir (ADR-0014).
+- **Raporlar** ayrı bağlantı havuzuyla çalışır; `REPORT_DATABASE_URL` verilirse okuma kopyasına gider (ADR-0028).
 
 ## 6. Tenant'a bağlı olmayan (global) tablolar: kapalı liste
 
-"Her tabloda `tenant_id`" kuralının **bilinçli ve kapalı** istisnaları (ADR-0003):
+"Her tabloda `tenant_id`" kuralının bilinçli ve kapalı istisnaları (ADR-0003). Listenin kaynağı `packages/db/src/schema.ts` içindeki `GLOBAL_TABLES`'tır.
 
-| Tablo | Neden global | Koruma |
-|---|---|---|
-| `tenants` | Tenant kaydının kendisi | RLS: `id = app.tenant_id` (uygulama), operatör rolü ayrı |
-| `users`, `user_credentials`, `user_mfa`, `auth_sessions`, `refresh_tokens` | Bir kişi birden çok tenant'a üye olabilir (tenant seçimi akışı) | Uygulama rolü yalnızca kendi `app.user_id` satırını görür; giriş araması `find_user_for_login()` definer fonksiyonu |
-| `platform_operators`, `operator_sessions` | Tenant dışı rol | Yalnızca `flexa_platform` |
-| `plans` | Platform plan kataloğu | Salt okuma |
-| `telephony_numbers` | DID → tenant çözümü tenant bilinmeden yapılır | Doğrudan erişim yok; `resolve_tenant_by_did()` |
-| `ai_models` | Platform model kaydı | Salt okuma; tenant izni `ai_tenant_settings` (tenant'lı) |
-| `outbox_events` | Relay tüm tenant'ları tarar | `tenant_id` sütunu **vardır** ve RLS açıktır; yalnızca relay rolü bypass eder |
+| Tablo | Neden global |
+|---|---|
+| `tenants` | Tenant kaydının kendisi |
+| `users`, `user_credentials`, `user_mfa`, `auth_sessions`, `refresh_tokens`, `email_tokens`, `auth_events` | Bir kişi birden çok tenant'a üye olabilir |
+| `platform_operators`, `operator_actions` | Platform verisi |
+| `telephony_unrouted_events` | Hiçbir tenant'a çözülemeyen santral olayları; işlenmez |
+| `ai_models`, `platform_flags` | Platform model kaydı ve anahtarları |
+| `schema_migrations` | Göç kaydı |
 
-Bu listeye ekleme yalnızca ADR ile yapılır; CI'daki `scripts/check-tenant-columns` (Faz 1) listede olmayan ve `tenant_id`/RLS içermeyen tabloyu reddeder.
+Global tablolarda da RLS zorunludur. Listeye ekleme yalnızca ADR ile yapılır; `rls.int.test.ts` listede olmayan ve `tenant_id` ya da zorunlu RLS içermeyen tabloyu reddeder.
 
 ## 7. Olay mimarisi
 
@@ -174,7 +165,7 @@ Servis (tx) ─┬─ iş tablosu yazımı
              └─ outbox_events (aynı tx)            ← en az bir kez teslim
                     │  relay: LISTEN/NOTIFY uyandırma + FOR UPDATE SKIP LOCKED
                     ▼
-        BullMQ: events.<shard>  (tenant_id hash → shard, shard içinde tenant round-robin)
+        BullMQ olay kuyrukları  (tenant_id hash → shard; `automation` servisi tüketir)
                     │
      ┌──────────────┼───────────────┬──────────────┬───────────────┐
      ▼              ▼               ▼              ▼               ▼
@@ -185,7 +176,7 @@ Servis (tx) ─┬─ iş tablosu yazımı
 - Olay zarfı: `{id(uuidv7), type, version, tenantId, occurredAt, actor, resource{type,id,segment}, causationId, correlationId, depth, payload}`. Katalog: `docs/events.md`.
 - **İdempotency:** tüketici başına `processed_events(consumer, event_id)` benzersiz anahtarı; otomasyon için `automation_runs(rule_id, event_id, record_id)` benzersiz.
 - **Döngü koruması:** `depth` (zincir derinliği, varsayılan max 5) + `causation` zincirinde aynı `rule_id` tekrar görülürse durdurma.
-- **DLQ:** her kuyruk için `*.dlq`; `dead_letters` tablosuna da yazılır; replay aracı (Faz 5).
+- **DLQ:** denemeleri biten olay `dead_letters` tablosuna yazılır; yeniden oynatma `docs/ops/automation-dlq.md`.
 
 ## 8. Yetki modeli (özet; ayrıntı ADR-0004)
 
@@ -211,24 +202,28 @@ ERİŞİM = ModülAçık ∧ RolYetkisi(eylem) ∧ SegmentYetkisi ∧ KapsamEşl
 
 | Servis | İmaj | Not |
 |---|---|---|
-| `postgres` | postgres:18 | init script'i rolleri oluşturur |
+| `postgres` | postgres:18 | İlk açılışta rolleri oluşturur |
 | `redis` | redis:7 | AOF açık (kuyruk dayanıklılığı) |
-| `minio` | minio | dosyalar, çağrı kayıtları |
-| `mailpit` | mailpit | geliştirme e-postası |
-| `api` | `flexa-api` | yatay ölçeklenebilir, durumsuz |
-| `worker` | `flexa-worker` | yatay ölçeklenebilir |
-| `telephony-gateway` | `flexa-telephony` | `telephony` profili |
-| `web`, `operator` | `flexa-web`, `flexa-operator` | |
-| `otel-collector` | otel/opentelemetry-collector | isteğe bağlı `observability` profili |
-| `ollama` / `vllm` | | `ai` profili (G11) |
+| `s3` | SeaweedFS | Ekler, ses kayıtları, dışa aktarmalar |
+| `migrate` | `flexa-api` | Tek seferlik; göçler bitmeden API açılmaz |
+| `api` | `flexa-api` | Durumsuz; çoğaltılabilir |
+| `automation` | `flexa-api` | Olay tüketicileri ve zamanlanmış işler; dışa açık portu yok |
+| `worker` | `flexa-worker` | Outbox relay, e-posta |
+| `web` | `flexa-web` | |
+| `mailpit` | mailpit | Yalnız yerel |
+| `demo-pbx` | `flexa-api` | Yalnız yerel, `demo` profili: sahte santral |
+| `ollama` | ollama | İsteğe bağlı, `ai` profili |
+| `caddy` | caddy | Yalnız üretim: HTTPS |
+
+Üretim dosyası `docker-compose.prod.yml`, kurulum [`docs/ops/deploy.md`](ops/deploy.md). Ölçümler ve alarmlar [`docs/ops/observability.md`](ops/observability.md).
 
 ## 11. Fonksiyonel olmayan hedefler ve nasıl kanıtlanacakları
 
 | Hedef | Ölçüm yöntemi | Faz |
 |---|---|---|
-| Liste API p95 < 200 ms (10 bin kayıt, yetki predicate'li) | k6 + `EXPLAIN ANALYZE` çıktısı `docs/perf/` | 2, 4, 8 |
-| Lookup p95 < 150 ms | k6, önbellekli | G7 |
-| Bildirim uçtan uca p95 < 2 sn | OTel span'ları + sentetik istemci | G6 |
+| Liste API p95 < 200 ms (10 bin kayıt, yetki predicate'li) | `perf.yml` ölçümleri + `EXPLAIN ANALYZE` çıktısı `docs/perf/` | 2, 4, 8 |
+| Lookup p95 < 150 ms | `docs/perf/p10-dataservice-lookup.md` | G7 |
+| Bildirim uçtan uca p95 < 2 sn | CI'da `notification-latency` ölçümü | G6 |
 | Tenant/segment sızıntı = 0 | matris tabanlı üretilmiş test paketi | 1, G1, G2, G10 |
 | Kanban optimistic < 100 ms | Playwright performans ölçümü | 6 |
 
@@ -240,7 +235,7 @@ ERİŞİM = ModülAçık ∧ RolYetkisi(eylem) ∧ SegmentYetkisi ∧ KapsamEşl
 - Olay kataloğu: `docs/events.md`
 - Risk kaydı: `docs/risks.md`
 - Varsayımlar: `docs/assumptions.md`
-- Faz planı: `docs/phase-plan.md`
+- Faz planı: `docs/phase-plan.md` · bilinen sınırlar: `docs/roadmap.md`
 - Gereksinim analizi ve düzeltmeler: `docs/requirements-review.md`
 - Kurumsal: `docs/enterprise/` (izlenebilirlik, kullanıcı hikâyeleri, yetki matrisi YAML, modül manifest şeması, wireframe'ler)
 - Marka/token: `packages/ui/tokens.json`, `docs/contrast-report.md`

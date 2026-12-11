@@ -228,3 +228,6 @@
 | B190 | Redis kesintisinde sınırlar | Kapasite sınırları (IP, kiracı, kullanıcı, API anahtarı) açık kalır; giriş denemesi sayacı kapalı kalır ve giriş 503 alır. Kota önbelleği atlanır | ADR-0029 |
 | B191 | Göç yönü | Göçler yalnız ileri yönlüdür ve bir sürüm yalnız genişletir; daraltan değişiklik en erken bir sonraki sürümdedir. Geri alma önceki imajdır. Büyük tabloda indeks `-- no-transaction` ve `CONCURRENTLY` ile kurulur | ADR-0029 |
 | B192 | Metrik erişimi | `/metrics` yalnız `METRICS_TOKEN` ayarlıyken vardır, yalnız iç ağdan okunur ve platform toplamlarını verir; kiracı, kişi ya da kayıt bilgisi içermez | p13-plan §21 |
+| B193 | Demo santrali | Sahte santral yalnız `demo` Compose profilinde çalışır ve yalnız adresi `http://demo-pbx:4700/` olan sağlayıcıları oynatır; bu adresi demo tohumu yazar. Üretim Compose dosyasında yoktur | p13-plan §25 |
+| B194 | Ürün sürümü | Kök `package.json` tek kaynaktır; bütün paketler ve `/openapi.json` aynı sürümü taşır (`scripts/check-version.mjs`). Modül kataloğu ve Data Servisi sözleşmesi kendi sürümlerini korur | p13-plan §28 |
+| B195 | API koleksiyonu | Postman v2.1 koleksiyonu OpenAPI belgesinden üretilir; örnek gövdeler yalnız zorunlu alanları doğru biçimde içerir, gerçek değerleri okur doldurur | p13-plan §27 |

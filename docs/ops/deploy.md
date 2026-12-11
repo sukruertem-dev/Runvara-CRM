@@ -213,6 +213,7 @@ cd /opt/flexa
 fx stop caddy web api automation worker
 fx exec -T postgres dropdb -U postgres --force flexa
 fx exec -T postgres pg_restore -U postgres -d postgres --create --exit-on-error < /var/backups/flexa/flexa-<zaman>.dump
+fx exec -T postgres psql -U postgres -d flexa -c ANALYZE   # yedekte sorgu istatistikleri yoktur; onsuz ilk listeler zaman aşımına uğrayabilir
 fx up -d
 ```
 

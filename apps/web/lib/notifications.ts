@@ -20,6 +20,8 @@ export function notificationText(n: AppNotification): string {
   if (n.kind === 'ai_summary') return t('notif.aiSummary');
   if (n.source?.type === 'approval_request') return t('notif.approvalAsk', { title });
   if (n.source?.type === 'approval_decision') return t('notif.approvalDone', { title });
+  // A rule's own words say why it fired; the record's name alone does not.
+  if (n.source?.type === 'automation_rule' && n.message && title) return `${n.message} · ${title}`;
   return n.title ?? n.message ?? '';
 }
 
