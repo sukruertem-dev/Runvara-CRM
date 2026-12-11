@@ -73,9 +73,12 @@ export class MeController {
   @UseGuards(TenantGuard)
   async navigation(@CurrentTenant() t: TenantRequestContext) {
     const enabled = MODULES.filter((m) => t.authz.enabledModules.has(m.id));
+    // Matrix C (10.4.5): a member of one segment gets the menu of a workspace that sells in that segment only.
+    const [only, other] = t.availableSegments;
+    const mode = only && !other ? (`${only}_only` as const) : t.tenant.salesMode;
     const menu = enabled.flatMap((m) =>
       m.menu
-        .filter((item) => !item.salesModes || item.salesModes.includes(t.tenant.salesMode))
+        .filter((item) => !item.salesModes || item.salesModes.includes(mode))
         .filter((item) => item.requires.some((perm) => menuPermissionHeld(t, perm)))
         .map((item) => ({ id: item.id, module: m.id, labelKey: item.labelKey, path: item.path, icon: item.icon })),
     );

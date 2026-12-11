@@ -21,3 +21,5 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/). Sürümleme: [SemVer](h
 
 ### Düzeltildi
 - SLA denetiminin son başarı metriği aynı kuyruktaki başka işleri de sayıyordu; yalnız SLA denetimi durursa alarm çalmıyordu.
+- Tek segmentli kişinin menüsü, çalışma alanı iki segmentte satıyorsa diğer segmentin ekranlarını da gösteriyordu (kayıtlar zaten görünmüyordu).
+- Windows'ta temiz klonda kabuk betikleri CRLF ile geliyor ve PostgreSQL açılmıyordu.

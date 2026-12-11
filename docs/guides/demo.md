@@ -56,8 +56,8 @@ Seçenekler:
 Tıkla-ara da çalışır: dahilisi olan bir kişiyle (Can, Deniz, Tuba, Okan) bir telefon numarasına basın. Sahte santral gerçek bir numarayı aramaz.
 
 ## On dakikalık gösterim
-1. **Segment ayrımı:** Can ile girin, B2C siparişleri menüde yoktur. Zeynep ile girin, fırsatlar yoktur. Deniz ikisini de görür.
-2. **B2B:** Can ile pipeline'ı açın; "Boğaziçi Enerji" fırsatının gönderilmeye hazır bir teklifi vardır.
+1. **Segment ayrımı:** Can ile girin, B2C müşteriler ve siparişler menüde yoktur. Zeynep ile girin, satış hattı yoktur. Deniz ikisini de görür.
+2. **B2B:** Deniz ile satış hattını, sonra teklifleri açın; "Boğaziçi Enerji" için hazırlanmış bir teklif vardır.
 3. **B2C:** Elif ile siparişleri açın; beş sipariş beş ayrı aşamadadır.
 4. **Çağrı:** Tuba ile canlı arama akışını gösterin.
 5. **Yönetici:** Burak ile Yönetici panelini ve canlı panoyu açın.

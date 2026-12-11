@@ -79,6 +79,17 @@ describe('showcase', () => {
   });
 });
 
+describe('Matrix C menu', () => {
+  it('shows a member only the sales screens of their segments', async () => {
+    const sales = async (who: string) => (ok(await (await as(who)).get('/v1/me/navigation')).menu as Json[]).map((m) => m.id).filter((id) => ['pipeline', 'b2c_customers', 'orders'].includes(String(id)));
+    expect(await sales('can')).toEqual(['pipeline']);
+    expect(await sales('mert')).toEqual(['pipeline']);
+    expect(await sales('zeynep')).toEqual(['b2c_customers', 'orders']);
+    expect(await sales('deniz')).toEqual(['pipeline', 'b2c_customers', 'orders']);
+    expect(await sales('ayse')).toEqual(['pipeline', 'b2c_customers', 'orders']);
+  });
+});
+
 describe('the fake PBX', () => {
   it('plays a live call: the agent sees the caller, the call ends on their list; an unknown workspace has none', async () => {
     const api = await h.app.listen(0, '127.0.0.1').then(() => h.app.getUrl());

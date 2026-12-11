@@ -10,10 +10,12 @@
 - **Belgeler:** README ve mimari gerçek yapıya göre; Admin, çağrı temsilcisi, kullanıcı, geliştirici, demo ve webhook santral kılavuzları; API koleksiyonu (B195); yol haritası.
 - **Sürüm:** 1.0.0 tek kaynaktan (B194), `CHANGELOG.md`, sürüm notu ve var olan çalışma alanlarının geçiş planı.
 - **Düzeltme:** SLA denetiminin son başarı metriği aynı kuyruktaki başka işleri de sayıyordu; yalnız SLA denetimi durursa alarm çalmazdı.
+- **Düzeltme:** tek segmentli kişinin menüsü diğer segmentin ekranlarını da gösteriyordu (Matris C).
+- **Düzeltme:** Windows'ta temiz klon açılmıyordu; kabuk betikleri artık LF'ye sabit.
 - **Bulgu:** kişinin rol ve segment ataması, tekrarlayan seri ve dört ayar yalnız API'dedir; satış modunu genişletmek var olan üyelere segment vermez. Yol haritasının ilk sırasındadır.
 
 ### Testler
-- API: `demo` (6), `metrics` (3). E2E: `service` (2).
+- API: `demo` (7), `metrics` (3). E2E: `service` (2).
 
 ## P13c — F8 + G10: dayanıklılık ve işletim · 2026-12-09 · ✅ (CI PR'da çalışacak)
 
