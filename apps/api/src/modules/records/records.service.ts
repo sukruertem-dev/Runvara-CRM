@@ -1,4 +1,4 @@
-import { settingValue } from '../telephony/settings';
+import { dispositionLabels } from '../telephony/settings';
 import { Inject, Injectable } from '@nestjs/common';
 import { recordScope, type RecordResource } from '@flexa/authz';
 import type { ActivityLogCreate, CommentCreate, CommentPatch, z } from '@flexa/contracts';
@@ -77,7 +77,7 @@ export class RecordsService {
       const rows = r.rows.slice(0, limit);
       // A call's outcome code is shown by the workspace's label for it (P10b wrap-up).
       const labels = rows.some((e) => e.kind === 'call_log' && typeof e.data.disposition === 'string')
-        ? new Map(((await settingValue(tx, 'call_center.dispositions')) as unknown as { codes: { code: string; label: string }[] }).codes.map((c) => [c.code, c.label]))
+        ? await dispositionLabels(tx)
         : null;
       for (const e of rows) {
         if (labels && e.kind === 'call_log' && typeof e.data.disposition === 'string') e.data = { ...e.data, dispositionLabel: labels.get(e.data.disposition) ?? e.data.disposition };

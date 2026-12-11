@@ -16,7 +16,7 @@ import { reachability } from '../customers/customers.service';
 import { canReadRecord } from '../records/mentions';
 import { currentState, followCall, moveAgent } from './agent-state';
 import { RecordingsService } from './recordings.service';
-import { settingValue } from './settings';
+import { dispositionLabels, settingValue } from './settings';
 import { TelephonyService, type ProviderRow } from './telephony.service';
 
 // P10a (docs/p10-plan.md §3–6): calls. Provider callbacks come in signed; the tenant is the provider's, an inbound
@@ -385,17 +385,11 @@ export class CallsService {
       agent: c.agent_user_id ? { id: c.agent_user_id, displayName: c.agent_name ?? '' } : null, queue: c.queue_id ? { id: c.queue_id, name: c.queue_name ?? '' } : null,
       related, source: c.source,
       wrapUp: c.disposition_code && c.wrapped_at ? {
-        code: c.disposition_code, label: (await this.dispositionLabels(tx)).get(c.disposition_code) ?? c.disposition_code, noteHtml: c.wrap_note_html, at: iso(c.wrapped_at) ?? '',
+        code: c.disposition_code, label: (await dispositionLabels(tx)).get(c.disposition_code) ?? c.disposition_code, noteHtml: c.wrap_note_html, at: iso(c.wrapped_at) ?? '',
         by: c.wrapped_by ? { id: c.wrapped_by, displayName: c.wrapped_by_name ?? '' } : null,
       } : null,
       recordingPaused: c.recording_paused,
     };
-  }
-
-  /** The workspace's outcome codes (a code removed later still shows by its code). */
-  async dispositionLabels(tx: Db): Promise<Map<string, string>> {
-    const v = await settingValue(tx, 'call_center.dispositions') as { codes: { code: string; label: string }[] };
-    return new Map(v.codes.map((c) => [c.code, c.label]));
   }
 
   async one(tx: Db, t: TenantRequestContext, id: string): Promise<CallRow> {
