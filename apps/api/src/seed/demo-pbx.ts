@@ -67,8 +67,9 @@ export class DemoPbx {
       await this.wait(ring);
       if (!this.hungUp.has(call.sid)) {
         await call.answer(ring);
-        for (let s = 0; s < talk && !this.hungUp.has(call.sid); s += 1) await this.wait(1);
-        await call.end(talk);
+        let talked = 0;
+        for (; talked < talk && !this.hungUp.has(call.sid); talked += 1) await this.wait(1);
+        await call.end(talked); // what was really talked: an early hang-up must not add to the call reports
       } else await call.end(ring, 'canceled');
       this.hungUp.delete(call.sid);
     })().catch((e: unknown) => { this.o.log?.(`call ${call.sid}: ${(e as Error).message}`); });

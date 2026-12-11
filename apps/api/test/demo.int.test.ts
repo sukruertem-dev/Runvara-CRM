@@ -116,6 +116,17 @@ describe('the fake PBX', () => {
       const [second] = rows(await okan.get('/v1/calls'));
       expect(ok(await okan.get(`/v1/calls/${String(second?.id)}/screen-pop`)).matches).toMatchObject([{ name: 'Cem Aslan', segments: ['b2b', 'b2c'] }]);
 
+      // A hang-up from Flexa ends the call with the time really talked, not the planned 600 seconds.
+      const long = (await (await ask({ workspace, ringSeconds: 0, talkSeconds: 600 })).json()) as { callSid: string };
+      const basic = { authorization: `Basic ${Buffer.from(`${workspace}:x`).toString('base64')}` };
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect((await fetch(`${base}/Calls/${long.callSid}`, { method: 'DELETE', headers: basic })).status).toBe(204);
+      await pbx.idle();
+      const cdrs = ((await (await fetch(`${base}/Calls`, { headers: basic })).json()) as { calls: { CallSid: string; Status: string; Duration: number }[] }).calls;
+      const cut = cdrs.find((c) => c.CallSid === long.callSid);
+      expect(cut?.Status).toBe('completed');
+      expect(cut?.Duration).toBeLessThan(600);
+
       expect((await ask({ workspace: `flexa-kurumsal${suffix}` })).status).toBe(404);
       expect((await ask({ to: 'ayse' })).status).toBe(400);
       expect((await fetch(`${base}/Health`)).status).toBe(401);
