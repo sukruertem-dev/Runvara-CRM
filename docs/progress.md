@@ -11,6 +11,7 @@
 - **Sürüm:** 1.0.0 tek kaynaktan (B194), `CHANGELOG.md`, sürüm notu ve var olan çalışma alanlarının geçiş planı.
 - **Düzeltme:** SLA denetiminin son başarı metriği aynı kuyruktaki başka işleri de sayıyordu; yalnız SLA denetimi durursa alarm çalmazdı.
 - **Düzeltme:** tek segmentli kişinin menüsü diğer segmentin ekranlarını da gösteriyordu (Matris C).
+- **Düzeltme:** otomasyon bildiriminde kuralın mesajı panelde görünmüyordu.
 - **Düzeltme:** Windows'ta temiz klon açılmıyordu; kabuk betikleri artık LF'ye sabit.
 - **Bulgu:** kişinin rol ve segment ataması, tekrarlayan seri ve dört ayar yalnız API'dedir; satış modunu genişletmek var olan üyelere segment vermez. Yol haritasının ilk sırasındadır.
 

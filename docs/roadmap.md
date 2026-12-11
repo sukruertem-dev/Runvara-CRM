@@ -30,6 +30,7 @@ Kararların gerekçeleri `docs/assumptions.md` (B numaraları) ve `docs/adr/` i�
 - Güvenlik politikası sıkılaşınca açık oturum erişim belirtecinin ömrü kadar sürebilir (B76).
 - Redis kesintisinde kullanım sayaçları eksik kalabilir (ADR-0029).
 - Çağrı kayıtları kiracı anahtarı dönünce yeniden şifrelenmez; eski sürümle okunur (B189).
+- Yeni kurulumda ilk büyük yüklemeden sonra listeler, PostgreSQL istatistikleri oluşana kadar (yaklaşık bir dakika) yavaş olabilir. Beklemek istemezseniz `ANALYZE` çalıştırın.
 - GraphQL yoktur (B14).
 - Açık güvenlik maddeleri: [sızma testi raporu](security/pentest-report.md).
 
