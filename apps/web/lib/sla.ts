@@ -26,7 +26,7 @@ export function slaState(x: Timer, now: number): { tone: SlaTone; text: string; 
   const target = x.targetAt ? new Date(x.targetAt).getTime() : null;
   // The minute checker marks a breach within a minute or so; the badge does not wait for it.
   if (x.state === 'breached' || (target !== null && target <= now)) {
-    const since = x.breachedAt ?? x.targetAt;
+    const since = x.targetAt ?? x.breachedAt;
     return { tone: 'danger', text: since ? t('sla.breachedAgo', { what, ago: spanText((now - new Date(since).getTime()) / 60_000) }) : t('sla.breached', { what }), target: x.targetAt };
   }
   if (target === null) return { tone: 'info', text: what, target: null };

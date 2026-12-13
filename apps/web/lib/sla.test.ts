@@ -16,6 +16,11 @@ describe('SLA badge', () => {
     expect(slaState(running, now + 150 * 60_000)).toMatchObject({ tone: 'danger', text: 'Çözüm: 30 dk önce aşıldı' });
   });
 
+  it('counts overdue time from the target, not from when the checker noticed', () => {
+    const late = { ...base, state: 'breached' as const, targetAt: '2026-12-13T08:00:00.000Z', warnAt: null, breachedAt: '2026-12-13T09:59:00.000Z' };
+    expect(slaState(late, now)).toMatchObject({ tone: 'danger', text: 'Çözüm: 2 sa önce aşıldı' });
+  });
+
   it('shows a paused clock with what is left of it, and a met one as met', () => {
     expect(slaState({ ...base, state: 'paused', targetAt: null, warnAt: null, remainingMinutes: 95 }, now)).toMatchObject({ tone: 'neutral', text: 'Çözüm: durdu, 1 sa 35 dk kalacak' });
     expect(slaState({ ...base, milestone: 'first_response', state: 'met', targetAt: null, warnAt: null, metAt: '2026-12-13T09:00:00.000Z' }, now)).toMatchObject({ tone: 'success', text: 'İlk yanıt: karşılandı' });
