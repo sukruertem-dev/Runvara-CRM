@@ -8,7 +8,8 @@
 #   docker compose -f docker-compose.prod.yml --env-file .env.production up -d
 #
 # Hosts (FLEXA_DOMAIN=flexacrm.net): app.<domain> web + /api proxy, api.<domain> API and inbound webhooks,
-# files.<domain> signed attachment URLs (S3), <domain> and www.<domain> redirect to app.<domain>.
+# files.<domain> signed attachment URLs (S3), <domain> and www.<domain> redirect to app.<domain>
+# (FLEXA_APEX=none: they are served by another server, e.g. the marketing site).
 name: flexa
 
 x-logging: &logging
@@ -32,8 +33,10 @@ services:
     environment:
       FLEXA_DOMAIN: ${FLEXA_DOMAIN:?set in .env.production}
       ACME_EMAIL: ${ACME_EMAIL:?set in .env.production}
+      # redirect: <domain> and www.<domain> go to app.<domain>; none: another server has them (deploy.md §1).
+      FLEXA_APEX: ${FLEXA_APEX:-redirect}
     volumes:
-      - ./infra/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./infra/caddy:/etc/caddy:ro
       - caddy_data:/data
       - caddy_config:/config
     depends_on:
