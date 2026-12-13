@@ -218,7 +218,7 @@ function EntryCard({ e, onDone }: { e: Entry; onDone: (e: Entry | undefined) => 
         <div>
           <p className="m-0 text-xs font-medium">{t('dc.lastCalls')}</p>
           <ul className="m-0 list-none p-0 text-xs text-fg-muted">
-            {e.lastCalls.map((k) => <li key={k.at}>{dateTime(k.at)} · {t(`dc.call.${k.direction}`)} · {t(k.answered ? 'dc.call.answered' : 'dc.call.missed')}{k.disposition ? ` · ${k.disposition}` : ''}</li>)}
+            {e.lastCalls.map((k) => <li key={k.at}>{dateTime(k.at)} · {t(`dc.call.${k.direction}`)} · {t(k.answered ? 'dc.call.answered' : 'dc.call.missed')}{k.dispositionLabel ? ` · ${k.dispositionLabel}` : ''}</li>)}
           </ul>
         </div>
       ) : null}

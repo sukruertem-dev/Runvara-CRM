@@ -13,6 +13,7 @@ import { formatBytes } from '../../../../lib/platform';
 import { PageContainer } from '../../../_components/app-shell';
 import { SettingsGate, SettingsHeader } from '../_parts/settings-nav';
 import { EraseMember } from './erase-member';
+import { Retention } from './retention';
 
 // Data export and workspace deletion (TEN-05, KVKK/GDPR; docs/p7-plan.md §15).
 
@@ -79,6 +80,8 @@ function Data() {
           </ul>
         )}
       </Card>
+
+      <Retention />
 
       {can('tenant.modules.manage') ? (
         <Card title={t('data.delete.title')} body={t('data.delete.body', { days: String(deletionState.data?.graceDays ?? 30) })} testId="data-delete" danger>

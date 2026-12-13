@@ -11,7 +11,7 @@ import { DB } from '../../infra/tokens';
 import { reachability } from '../customers/customers.service';
 import { listCandidates, type ListRow } from '../dataservice/dialer.service';
 import { SYSTEM_SEGMENTS, withinCallingHours } from '../telephony/calls.service';
-import { settingValue } from '../telephony/settings';
+import { dispositionLabels, settingValue } from '../telephony/settings';
 import { TelephonyService, type ProviderRow } from '../telephony/telephony.service';
 
 // Dialer campaigns (CC-15, docs/p11-plan.md §24–25). A campaign queues the callable contacts of a dialer list and
@@ -254,10 +254,11 @@ export class DialerCampaignsService {
     const last = (await tx.execute<{ at: string; direction: 'in' | 'out'; answered: boolean; disposition: string | null }>(sql`
       SELECT COALESCE(k.ringing_at, k.created_at) AS at, k.direction, k.answered_at IS NOT NULL AS answered, k.disposition_code AS disposition
       FROM calls k WHERE k.related_type = 'contact' AND k.related_id = ${e.contact_id} ORDER BY k.created_at DESC LIMIT 5`)).rows;
+    const labels = await dispositionLabels(tx);
     return {
       id: e.id, campaign: { id: e.campaign_id, name: x?.campaign ?? '' }, contact: { id: e.contact_id, name: x?.name ?? '' }, phone: e.phone, segment: e.segment, status: e.status,
       attempts: e.attempts, lastOutcome: e.last_outcome, reservedUntil: iso(e.reserved_until), callId: e.call_id, openTasks: x?.open ?? 0,
-      lastCalls: last.map((k) => ({ at: new Date(k.at).toISOString(), direction: k.direction, answered: k.answered, disposition: k.disposition })),
+      lastCalls: last.map((k) => ({ at: new Date(k.at).toISOString(), direction: k.direction, answered: k.answered, disposition: k.disposition, dispositionLabel: k.disposition && (labels.get(k.disposition) ?? k.disposition) })),
     };
   }
 

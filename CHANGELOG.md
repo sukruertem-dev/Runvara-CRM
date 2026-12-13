@@ -20,6 +20,10 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/). Sürümleme: [SemVer](h
 - **Belgeler:** rol kılavuzları, geliştirici kılavuzu, santral kılavuzları, API koleksiyonu, yol haritası.
 
 ### Düzeltildi
+- Durdurulmuşken son görevi kapanan seri, sürdürülünce yeni görev açmıyordu.
+- Görüşme sonucu rapor, kampanya ve kalite ekranlarında adıyla değil kısa koduyla görünüyordu.
+- Başlangıcı bitişinden sonra olan arama saati ve aynı kodlu iki görüşme sonucu kaydedilebiliyordu; ilki bütün giden aramaları sessizce engelliyordu.
+- Yapılandırma geçmişi görüşme sonuçlarını okunmaz gösteriyordu.
 - SLA denetiminin son başarı metriği aynı kuyruktaki başka işleri de sayıyordu; yalnız SLA denetimi durursa alarm çalmıyordu.
 - Tek segmentli kişinin menüsü, çalışma alanı iki segmentte satıyorsa diğer segmentin ekranlarını da gösteriyordu (kayıtlar zaten görünmüyordu).
 - Rolleri kaydetmek süreli bir rolü kalıcı yapıyordu; geçici Admin de "son Admin" denetiminde sayılıyordu.

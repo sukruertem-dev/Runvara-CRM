@@ -12,6 +12,7 @@ import { uuidArray } from '../../common/record-access';
 import { dbCtx, type TenantRequestContext } from '../../common/request-context';
 import { renderRichText } from '../../common/rich-text';
 import { DB } from '../../infra/tokens';
+import { dispositionLabels } from '../telephony/settings';
 
 // Call quality (CC-17, docs/p11-plan.md §26): forms with versions, random samples of calls, weighted scores where a
 // critical criterion failed makes the whole evaluation 0, a coaching note whose mentions reach only people who may read
@@ -24,7 +25,7 @@ type EvalRow = {
   id: string; call_id: string; agent_user_id: string; agent_name: string; evaluator_id: string; evaluator_name: string; form_id: string; form_name: string; form_version: number;
   sections: Section[]; status: View['status']; answers: Record<string, number>; score: string | null; critical_failed: boolean; coaching_note: unknown; coaching_html: string | null;
   agent_response: string | null; completed_at: string | null; acknowledged_at: string | null; created_at: string; version: number;
-  direction: 'in' | 'out'; started_at: string | null; talk_sec: number | null; disposition: string | null;
+  direction: 'in' | 'out'; started_at: string | null; talk_sec: number | null; disposition: string | null; disposition_label: string | null;
 };
 const iso = (v: string | null): string | null => (v ? new Date(v).toISOString() : null);
 
@@ -186,13 +187,15 @@ export class QaService {
 
   // ------------------------------------------------------------------ evaluations
   private async evalRows(tx: Db, where: SQL, limit = 200): Promise<EvalRow[]> {
-    return (await tx.execute<EvalRow>(sql`
+    const rows = (await tx.execute<EvalRow>(sql`
       SELECT q.id, q.call_id, q.agent_user_id, a.display_name AS agent_name, q.evaluator_id, e.display_name AS evaluator_name, q.form_id, f.name AS form_name, q.form_version,
         v.sections, q.status, q.answers, q.score::text AS score, q.critical_failed, q.coaching_note, q.coaching_html, q.agent_response, q.completed_at, q.acknowledged_at, q.created_at, q.version,
         k.direction, COALESCE(k.ringing_at, k.created_at) AS started_at, k.talk_sec, k.disposition_code AS disposition
       FROM qa_evaluations q JOIN users a ON a.id = q.agent_user_id JOIN users e ON e.id = q.evaluator_id JOIN qa_forms f ON f.id = q.form_id
         JOIN qa_form_versions v ON v.form_id = q.form_id AND v.version = q.form_version JOIN calls k ON k.id = q.call_id
       WHERE ${where} ORDER BY q.created_at DESC, q.id DESC LIMIT ${limit}`)).rows;
+    const labels = await dispositionLabels(tx);
+    return rows.map((r) => ({ ...r, disposition_label: r.disposition && (labels.get(r.disposition) ?? r.disposition) }));
   }
 
   private view(t: TenantRequestContext, r: EvalRow): View {
@@ -200,7 +203,7 @@ export class QaService {
     // An agent sees their result once it is scored; a pending evaluation shows nothing of the evaluator's draft.
     const shown = !own || r.status !== 'pending';
     return {
-      id: r.id, call: { id: r.call_id, direction: r.direction, startedAt: iso(r.started_at), talkSec: r.talk_sec, disposition: r.disposition },
+      id: r.id, call: { id: r.call_id, direction: r.direction, startedAt: iso(r.started_at), talkSec: r.talk_sec, disposition: r.disposition, dispositionLabel: r.disposition_label },
       agent: { id: r.agent_user_id, displayName: r.agent_name }, evaluator: { id: r.evaluator_id, displayName: r.evaluator_name },
       form: { id: r.form_id, name: r.form_name, version: r.form_version, sections: r.sections }, status: r.status,
       answers: shown ? r.answers : {}, score: shown && r.score !== null ? Number(r.score) : null, criticalFailed: shown && r.critical_failed,

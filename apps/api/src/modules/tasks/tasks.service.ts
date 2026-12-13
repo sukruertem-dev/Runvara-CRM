@@ -670,8 +670,16 @@ export class TasksService {
       if (series.active === active) return seriesView(series);
       await tx.update(schema.taskSeries).set({ active }).where(eq(schema.taskSeries.id, series.id));
       await recordActivity(tx, t, { type: 'task', id, kind: 'field_changed', diff: { recurrence: { from: series.active, to: active } } });
+      if (active) await this.resumeSeries(tx, t, series.id);
       return seriesView({ ...series, active });
     });
+  }
+
+  /** A series whose last task was closed (or deleted) while it was stopped has no open task left to carry it on:
+   *  resuming makes the next one. The last task may be outside the caller's view; the series goes on regardless. */
+  private async resumeSeries(tx: Db, t: TenantRequestContext, seriesId: string): Promise<void> {
+    const last = (await tx.execute<TaskRow>(sql`${TASK_SELECT} WHERE t.series_id = ${seriesId} ORDER BY t.occurrence_index DESC LIMIT 1`)).rows[0];
+    if (last && (last.s_category === 'closed' || last.deleted_at !== null)) await this.materializeNext(tx, t, hydrate(last));
   }
 
   /** Lazily creates the next occurrence when an occurrence closes; the unique (series, index) index makes

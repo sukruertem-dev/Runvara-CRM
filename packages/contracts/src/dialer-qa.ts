@@ -95,7 +95,7 @@ export const DialerEntryView = z
     reservedUntil: DateTime.nullable(),
     callId: Uuid.nullable(),
     openTasks: z.number().int(),
-    lastCalls: z.array(z.object({ at: DateTime, direction: z.enum(['in', 'out']), answered: z.boolean(), disposition: z.string().nullable() })),
+    lastCalls: z.array(z.object({ at: DateTime, direction: z.enum(['in', 'out']), answered: z.boolean(), disposition: z.string().nullable(), dispositionLabel: z.string().nullable() })),
   })
   .openapi('DialerEntryView');
 /** The next contact of a preview campaign for the caller; null when nobody is due. */
@@ -151,7 +151,7 @@ export const QaListQuery = z.object({ box: z.enum(QA_BOXES).default('todo'), age
 export const QaEvaluationView = z
   .object({
     id: Uuid,
-    call: z.object({ id: Uuid, direction: z.enum(['in', 'out']), startedAt: DateTime.nullable(), talkSec: z.number().int().nullable(), disposition: z.string().nullable() }),
+    call: z.object({ id: Uuid, direction: z.enum(['in', 'out']), startedAt: DateTime.nullable(), talkSec: z.number().int().nullable(), disposition: z.string().nullable(), dispositionLabel: z.string().nullable() }),
     agent: Person,
     evaluator: Person,
     form: z.object({ id: Uuid, name: z.string(), version: z.number().int(), sections: z.array(QaSection) }),
