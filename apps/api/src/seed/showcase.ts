@@ -216,6 +216,10 @@ export async function seedShowcase(app: NestFastifyApplication, mailer: Mailbox,
     await admin('POST', '/v1/cases', { subject: 'Siparişim gecikti', channel: 'phone', segment: 'b2c', priority: 3, ownerUserId: who('tuba').id });
     const month = `${now.toISOString().slice(0, 7)}-01`;
     await admin('POST', '/v1/targets', { subject: { type: 'user', id: who('can').id }, segment: 'b2b', period: 'month', periodStart: month, metric: 'won_amount', targetValue: '500000', currency: 'TRY' });
+    // A weekly task series: the task page shows the rule and the stop and resume buttons.
+    await who('burak').call('POST', '/v1/task-series', {
+      rrule: 'FREQ=WEEKLY', dtstartLocal: `${day(now, 1)}T09:00`, tzid: 'Europe/Istanbul', catchUp: 'create_next', task: { title: 'Haftalık ekip değerlendirmesi', assigneeUserId: who('burak').id },
+    });
   }
 
   const kurumsal = await open('kurumsal', 'Flexa Kurumsal', 'b2b_only', ['crm', 'sales_b2b', 'automation_sla'], [

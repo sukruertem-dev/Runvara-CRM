@@ -63,4 +63,62 @@ Tıkla-ara da çalışır: dahilisi olan bir kişiyle (Can, Deniz, Tuba, Okan) b
 5. **Yönetici:** Burak ile Yönetici panelini ve canlı panoyu açın.
 6. **Modül farkı:** `ayse@kurumsal.demo.flexa.test` ile girin; çağrı merkezi ve B2C ekranları yoktur.
 
+## Özellik turu: hepsini deneme listesi
+Karma çalışma alanında (`<ad>@karma.demo.flexa.test`), ilgili kişiyle girin. Adresleri tarayıcıya yazabilirsiniz (ör. `http://localhost:3000/tasks`). Her madde bir dakikadan kısa sürer.
+
+### Herkes
+| Ne | Kiminle | Nerede | Ne görmelisiniz |
+|---|---|---|---|
+| Ana sayfa | can | `/` | Bugünkü görevler, açık fırsatlar, SLA kartı |
+| Görevler | can | `/tasks` | Liste, pano ve takvim görünümü; sürükleyerek durum değiştirme |
+| Tekrarlayan görev | burak | `/tasks` → "Haftalık ekip değerlendirmesi" | Kural sözle yazılı; **Tekrarı durdur** ve **Tekrarı sürdür** |
+| Yeni tekrarlayan görev | can | `/tasks` → Yeni görev → Tekrar | Günlük, iş günleri, haftalık, aylık, yıllık; aralık ve son tarih |
+| Arama | herkes | üst çubuk ya da `/search` | Firma, kişi, görev bir arada; yalnız görmeye yetkili olduklarınız |
+| Bildirimler | burak | zil simgesi | Atama, bahsetme ve SLA bildirimleri |
+| Tercihler ve güvenlik | herkes | `/settings/preferences`, `/settings/security` | Dil, saat dilimi, iki adımlı doğrulama |
+
+### CRM ve satış
+| Ne | Kiminle | Nerede | Ne görmelisiniz |
+|---|---|---|---|
+| Firma ve kişiler | can | `/crm` | Altı firma; kayıt sayfasında alanlar, yorum, zaman çizelgesi |
+| Talep ve SLA rozeti | ayse | `/crm?type=case` → "Siparişim gecikti" | Başlıkta **İlk yanıt** ve **Çözüm** rozetleri, kalan süreyle. Durumu değiştirince ilk yanıt "karşılandı" olur. Takvim yalnız hafta içi 09–18'i sayar |
+| Aday | can | `/crm?type=lead` | Kemal Toprak ve Seda Güneş; adayı dönüştürme |
+| B2B satış hattı | deniz | `/sales/b2b` | Aşamalarda fırsatlar; "Boğaziçi Enerji" teklifi |
+| İskonto onayı | can → mert | teklif sayfası, `/approvals` | Sınırı aşan iskonto onaya düşer |
+| Hedefler | can | `/targets` | Aylık 500.000 TL kazanılan tutar hedefi |
+| B2C siparişler | elif | `/sales/b2c` | Beş aşamada beş sipariş; teslim edilen siparişte iade |
+| Rıza kaydı | zeynep | bir B2C müşterinin sayfası | E-posta ve telefon izni; Murat Şen'de geri çekilmiş |
+| Kampanya ve kupon | ayse | `/sales/b2c` → Kampanyalar | "Kış indirimi", `KIS10` kuponu |
+| Ürünler | ayse | `/products` | İki fiyat listesi, adet indirimi |
+| İçe aktarma | ayse | `/crm/import` | CSV yükleme, alan eşleme, deneme çalıştırması |
+
+### Çağrı merkezi
+| Ne | Kiminle | Nerede | Ne görmelisiniz |
+|---|---|---|---|
+| Gelen arama | tuba | `pnpm demo:call` | Ekran açma, Nalan Güler'in kaydı, sonuç kodu |
+| Arama geçmişi ve geri arama | tuba | `/calls`, `/calls/callbacks` | Görüşmeler, sonuç adları, geri arama listesi |
+| Canlı pano | burak | `/wallboard` | Kuyruk, temsilci durumları |
+| Dialer ve kalite | burak | `/dialer`, `/qa` | Kampanya listesi, görüşme değerlendirme |
+| Arama saatleri ve sonuçlar | ayse | `/settings/telephony` | Gün ve saat aralığı; sonuç ekle, zorunlu not ve ardından görev seç |
+
+### Yönetici ve raporlar
+| Ne | Kiminle | Nerede | Ne görmelisiniz |
+|---|---|---|---|
+| Yönetici paneli | burak | `/manager` | Ekip yükü, gecikenler; devir |
+| Raporlar | selin | `/reports`, `/reports/builder` | Hazır raporlar, kendi raporunuz, zamanlanmış gönderim |
+| Dışa aktarma politikası | ayse | `/settings/exports` | Hangi rolün dosya alacağı, satır sınırı, filigran |
+| AI asistan | ayse | `/ai` | Özet ve soru-yanıt; model yoksa yedek yanıtlar |
+
+### Yönetim (ayse)
+| Ne | Nerede | Ne görmelisiniz |
+|---|---|---|
+| Üyeler | `/settings/members` | Rol ve segment değiştirme, devre dışı bırakma, davet |
+| Ekipler | `/settings/teams` | Dört ekip ve yöneticileri |
+| Modüller | `/settings/modules` | Bir modülü kapatınca ekranı tamamen kaybolur |
+| İş akışları, alanlar, roller | `/settings/workflows`, `/settings/fields`, `/settings/roles` | Durum ve geçişler, özel alan, izin matrisi |
+| Otomasyon ve SLA | `/settings/automation`, `/settings/sla` | "SLA ihlalinde yöneticiye bildir" kuralı, mesai takvimi |
+| Veri ve silme | `/settings/data` | Saklama süreleri |
+| Yapılandırma geçmişi | `/settings/history` | Her ayar değişikliği, kim ve ne zaman |
+| Marka | `/settings/brand` | Logo ve renk |
+
 AI asistan demosu ayrıdır: [`docs/ai/demo.md`](../ai/demo.md) (`pnpm demo:ai`).

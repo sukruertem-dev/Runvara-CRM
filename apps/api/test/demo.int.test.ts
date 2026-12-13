@@ -77,6 +77,14 @@ describe('showcase', () => {
     expect(rows(await zeynep.get('/v1/opportunities'))).toEqual([]);
     expect(rows(await can.get('/v1/opportunities')).length).toBeGreaterThan(0);
   });
+
+  it('cases run on an SLA policy and a weekly task series is set up', async () => {
+    const [ayse, burak] = await Promise.all([as('ayse'), as('burak')]);
+    // The clocks themselves start from the case's event (worker); here the policy that starts them.
+    expect(rows(await ayse.get('/v1/sla/policies')).map((p) => [p.resourceType, p.enabled])).toEqual([['case', true]]);
+    const series = rows(await burak.get('/v1/tasks?limit=100')).filter((x) => x.seriesId && x.title === 'Haftalık ekip değerlendirmesi');
+    expect(series).toHaveLength(1);
+  });
 });
 
 describe('Matrix C menu', () => {
