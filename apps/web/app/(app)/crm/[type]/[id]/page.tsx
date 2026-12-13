@@ -299,7 +299,7 @@ export default function CrmRecordPage() {
         </Alert>
       ) : null}
       <div className="mb-5 flex flex-wrap items-center gap-3">
-        <h1 className="m-0 min-w-0 flex-1 truncate font-display text-2xl font-bold" data-testid="crm-title">
+        <h1 className="m-0 min-w-0 flex-[1_1_16rem] truncate font-display text-2xl font-bold" data-testid="crm-title">
           {recordName(type, r)}
         </h1>
         {segs.map((s) => (
