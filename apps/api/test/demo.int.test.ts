@@ -43,6 +43,9 @@ describe('showcase', () => {
     expect(seeded.map((w) => [w.created, w.slug, w.emails.length])).toEqual([[true, `flexa-karma${suffix}`, 10], [true, `flexa-kurumsal${suffix}`, 3], [true, `flexa-magaza${suffix}`, 4]]);
     const again = await seedShowcase(h.app, h.mailer, PASSWORD, opts());
     expect(again.map((w) => w.created)).toEqual([false, false, false]);
+    // Not a trial: ten people fit and nothing ends in two weeks.
+    const usage = ok(await (await as('ayse')).get('/v1/usage'));
+    expect(usage).toMatchObject({ plan: { id: 'enterprise', trialEndsAt: null } });
   });
 
   it('the people are those of Matrix B', async () => {

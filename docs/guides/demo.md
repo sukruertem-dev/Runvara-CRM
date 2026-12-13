@@ -11,12 +11,13 @@ Komut `.env` dosyasını üretir, imajları derler, yığını ve sahte santrali
 
 - Parola rastgele üretilir ve bir kez gösterilir. Kaçırırsanız giriş ekranındaki "Parolamı unuttum" akışını kullanın; e-posta http://localhost:8025 adresine düşer.
 - Var olan çalışma alanı olduğu gibi kalır; komutu yeniden çalıştırmak zarar vermez.
+- Demo çalışma alanları Kurumsal plandadır: deneme süresi bitmez, kullanıcı kotası dolmaz.
 - Temiz başlangıç: `docker compose --profile demo down -v` yerel veritabanını **tamamen siler**, ardından `pnpm demo`.
 
 ## Çalışma alanları
 | Alan | Satış modu | Modüller | Ne gösterir |
 |---|---|---|---|
-| Flexa Karma (`flexa-karma`) | B2B ve B2C | CRM, B2B, B2C, satış takibi, çağrı merkezi, otomasyon/SLA, gelişmiş raporlar | Matris B'nin on kişisi ve segment ayrımı |
+| Flexa Karma (`flexa-karma`) | B2B ve B2C | CRM, B2B, B2C, satış takibi, çağrı merkezi, arama kampanyaları, kalite, otomasyon/SLA, gelişmiş raporlar, webhook ve API, AI asistan | Matris B'nin on kişisi ve segment ayrımı |
 | Flexa Kurumsal (`flexa-kurumsal`) | yalnız B2B | CRM, B2B, otomasyon/SLA | Çağrı merkezi ve B2C ekranları hiç yoktur |
 | Flexa Mağaza (`flexa-magaza`) | yalnız B2C | CRM, B2C, çağrı merkezi, otomasyon/SLA | B2B ekranları hiç yoktur |
 
@@ -83,12 +84,12 @@ Karma çalışma alanında (`<ad>@karma.demo.flexa.test`), ilgili kişiyle girin
 | Firma ve kişiler | can | `/crm` | Altı firma; kayıt sayfasında alanlar, yorum, zaman çizelgesi |
 | Talep ve SLA rozeti | ayse | `/crm?type=case` → "Siparişim gecikti" | Başlıkta **İlk yanıt** ve **Çözüm** rozetleri, kalan süreyle. Durumu değiştirince ilk yanıt "karşılandı" olur. Takvim yalnız hafta içi 09–18'i sayar |
 | Aday | can | `/crm?type=lead` | Kemal Toprak ve Seda Güneş; adayı dönüştürme |
-| B2B satış hattı | deniz | `/sales/b2b` | Aşamalarda fırsatlar; "Boğaziçi Enerji" teklifi |
+| B2B satış hattı | deniz | `/sales/b2b`, `/sales/b2b/quotes` | Aşamalarda fırsatlar; "Boğaziçi Enerji" teklifi |
 | İskonto onayı | can → mert | teklif sayfası, `/approvals` | Sınırı aşan iskonto onaya düşer |
 | Hedefler | can | `/targets` | Aylık 500.000 TL kazanılan tutar hedefi |
-| B2C siparişler | elif | `/sales/b2c` | Beş aşamada beş sipariş; teslim edilen siparişte iade |
+| B2C siparişler | elif | `/sales/b2c`, `/sales/b2c/customers` | Beş aşamada beş sipariş; teslim edilen siparişte iade |
 | Rıza kaydı | zeynep | bir B2C müşterinin sayfası | E-posta ve telefon izni; Murat Şen'de geri çekilmiş |
-| Kampanya ve kupon | ayse | `/sales/b2c` → Kampanyalar | "Kış indirimi", `KIS10` kuponu |
+| Kampanya ve kupon | ayse | `/sales/b2c/campaigns` | "Kış indirimi", `KIS10` kuponu |
 | Ürünler | ayse | `/products` | İki fiyat listesi, adet indirimi |
 | İçe aktarma | ayse | `/crm/import` | CSV yükleme, alan eşleme, deneme çalıştırması |
 
@@ -107,7 +108,7 @@ Karma çalışma alanında (`<ad>@karma.demo.flexa.test`), ilgili kişiyle girin
 | Yönetici paneli | burak | `/manager` | Ekip yükü, gecikenler; devir |
 | Raporlar | selin | `/reports`, `/reports/builder` | Hazır raporlar, kendi raporunuz, zamanlanmış gönderim |
 | Dışa aktarma politikası | ayse | `/settings/exports` | Hangi rolün dosya alacağı, satır sınırı, filigran |
-| AI asistan | ayse | `/ai` | Özet ve soru-yanıt; model yoksa yedek yanıtlar |
+| AI asistan | ayse | `/ai` | Günün özeti ve soru-yanıt. Model kurulmadıysa yedek yanıtlar gelir; model ile deneme için `pnpm demo:ai` |
 
 ### Yönetim (ayse)
 | Ne | Nerede | Ne görmelisiniz |
