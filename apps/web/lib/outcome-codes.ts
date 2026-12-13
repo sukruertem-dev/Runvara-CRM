@@ -11,9 +11,10 @@ export const MAX_BREAK_REASON_LENGTH = 80;
 
 const norm = (s: string): string => s.trim().toLocaleLowerCase('tr-TR');
 
-/** Trims the names and gives every outcome without a code one that no other outcome has. */
-export function withCodes(list: readonly Outcome[]): Outcome[] {
-  const used = new Set(list.map((c) => c.code).filter(Boolean));
+/** Trims the names and gives every outcome without a code one that no other outcome has and no earlier version of
+ *  the settings gave out: calls keep a removed outcome's code, and a new outcome must not take over its calls. */
+export function withCodes(list: readonly Outcome[], reserved: Iterable<string> = []): Outcome[] {
+  const used = new Set([...reserved, ...list.map((c) => c.code).filter(Boolean)]);
   return list.map((c) => {
     const label = c.label.trim();
     if (c.code) return { ...c, label };

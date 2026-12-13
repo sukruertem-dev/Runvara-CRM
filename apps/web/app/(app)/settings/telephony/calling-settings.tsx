@@ -6,7 +6,7 @@ import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { useApp } from '../../../../lib/app-context';
 import { errorText } from '../../../../lib/catalog';
-import { useConfigLayer, useWriteConfig, type ConfigLayer } from '../../../../lib/config';
+import { useConfigHistory, useConfigKeys, useConfigLayer, useWriteConfig, type ConfigLayer } from '../../../../lib/config';
 import { t } from '../../../../lib/i18n';
 import { MAX_OUTCOMES, outcomeProblem, parseReasons, withCodes, type Outcome, type OutcomeSettings } from '../../../../lib/outcome-codes';
 
@@ -86,6 +86,13 @@ function OutcomesForm({ layer }: { layer: ConfigLayer }) {
   const [wrapUp, setWrapUp] = useState(String(saved.wrapUpSeconds));
   const [reasons, setReasons] = useState(saved.breakReasons.join('\n'));
   const [error, setError] = useState<string | null>(null);
+  // Every code the workspace ever had: a new outcome never takes over the calls of a removed one.
+  const history = useConfigHistory('call_center.dispositions', 'tenant');
+  const keys = useConfigKeys();
+  const reserved = history.data && keys.data
+    ? [...history.data.data, { value: keys.data.data.find((k) => k.key === 'call_center.dispositions')?.default ?? {} }]
+      .flatMap((v) => ((v.value as Partial<OutcomeSettings>).codes ?? []).map((c) => c.code))
+    : null;
   const patch = (id: number, p: Partial<Outcome>): void => { setRows((l) => l.map((r) => (r.id === id ? { ...r, ...p } : r))); };
   const move = (i: number, by: 1 | -1): void => {
     setRows((l) => {
@@ -102,8 +109,8 @@ function OutcomesForm({ layer }: { layer: ConfigLayer }) {
       const breakReasons = parseReasons(reasons);
       const problem = outcomeProblem(rows, breakReasons);
       setError(problem ? t(`cc.out.problem.${problem}`) : null);
-      if (problem) return;
-      const codes = withCodes(rows.map(({ code, label, requiresNote, followUp }) => ({ code, label, requiresNote, followUp })));
+      if (problem || !reserved) return;
+      const codes = withCodes(rows.map(({ code, label, requiresNote, followUp }) => ({ code, label, requiresNote, followUp })), reserved);
       write.mutateAsync({ key: 'call_center.dispositions', scope: 'tenant', value: { codes, wrapUpSeconds: Number(wrapUp), breakReasons }, version: layer.version }).then(() => {
         void qc.invalidateQueries({ queryKey: ['call-center', 'dispositions'] });
         toast({ kind: 'success', title: t('cc.out.saved') });
@@ -150,7 +157,7 @@ function OutcomesForm({ layer }: { layer: ConfigLayer }) {
         <Textarea rows={5} value={reasons} className="max-w-md" onChange={(e) => { setReasons(e.target.value); }} />
       </Field>
       {error ? <Alert kind="error">{error}</Alert> : null}
-      <div><Button type="submit" size="sm" loading={write.isPending} data-testid="outcomes-save">{t('common.save')}</Button></div>
+      <div><Button type="submit" size="sm" loading={write.isPending || !reserved} data-testid="outcomes-save">{t('common.save')}</Button></div>
     </form>
   );
 }
