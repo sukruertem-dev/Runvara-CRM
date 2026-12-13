@@ -14,6 +14,7 @@
 - **Düzeltme:** otomasyon bildiriminde kuralın mesajı panelde görünmüyordu.
 - **Düzeltme:** Windows'ta temiz klon açılmıyordu; kabuk betikleri artık LF'ye sabit.
 - **Bulgu:** dört ayar yalnız API'deydi; ekranları sonradan eklendi (aşağıda).
+- **Sonradan eklendi:** talep ve aday kaydının başlığında SLA rozeti (kalan süre, uyarı, aşım, karşılandı). Yol haritasının öncelikli listesi bitti.
 - **Sonradan eklendi:** arama saatleri, görüşme sonuçları ve mola nedenleri (Ayarlar → Telefoni), rapor dışa aktarma politikası (Ayarlar → Rapor dışa aktarma), saklama süreleri (Ayarlar → Veri ve silme).
 - **Sonradan eklendi:** görev formunda tekrar, görev sayfasında durdurma ve sürdürme (`GET`/`PATCH /v1/tasks/{id}/recurrence`). Serinin yeni görevi artık etiketleri alır ve `task.created` olayı üretir.
 - **Sonradan eklendi:** Ayarlar → Üyeler (rol ve segment). Satış modu genişleyince var olan üyeler segment almaz; ekran bunu söyler ve segmenti olmayanlara götürür. Süreli rol kaydetmede bitişini korur; geçici Admin "son Admin" sayılmaz.

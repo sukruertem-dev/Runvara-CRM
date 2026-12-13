@@ -24,6 +24,12 @@ test('talep → SLA ihlali → eskalasyon: yönetici bildirimi alır ve talebi �
   });
   const cs = await api<{ id: string }>('POST', '/v1/cases', { ...as, body: { subject: 'Siparişim gecikti', channel: 'phone', segment: 'b2c' } });
 
+  // The case says how long is left while the clock runs.
+  await loginUi(page, admin.email);
+  await page.goto(`/crm/case/${cs.id}`);
+  await expect(page.getByTestId('sla-badge')).toContainText(/Çözüm: \d+ (dk|sa) kaldı|Çözüm: .*aşıldı/, { timeout: 60_000 });
+  await page.context().clearCookies();
+
   await loginUi(page, manager.email);
   // One minute of SLA and at most one minute until the next check.
   await expect.poll(async () => (await api<{ ownerUserId: string | null }>('GET', `/v1/cases/${cs.id}`, as)).ownerUserId, { timeout: 240_000, intervals: [5_000] }).toBe(manager.userId);
@@ -32,6 +38,9 @@ test('talep → SLA ihlali → eskalasyon: yönetici bildirimi alır ve talebi �
   await page.keyboard.press('Escape');
   await page.goto(`/crm/case/${cs.id}`);
   await expect(page.getByText('Siparişim gecikti').first()).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('sla-badge')).toContainText('Çözüm: ');
+  await expect(page.getByTestId('sla-badge')).toContainText('önce aşıldı');
+  await expect(page.getByTestId('sla-badge')).toHaveAttribute('data-state', 'danger');
   await page.goto('/');
   await expect(page.getByTestId('kpi-sla')).toHaveText('1', { timeout: 30_000 });
 });

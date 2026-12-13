@@ -40,6 +40,7 @@ import { DiscountPanel } from '../../../../_components/discount-panel';
 import { QuotesPanel } from '../../../../_components/quotes-panel';
 import { B2bPanels } from '../../../../_components/b2b-panels';
 import { PulsePanel } from '../../../../_components/pulse-panel';
+import { SlaBadges } from '../../../../_components/sla-badges';
 import { CallButton } from '../../../../_components/call-button';
 import { CustomerPanels } from '../../../../_components/customer-panels';
 import { BuyingRoles } from '../../../../_components/buying-roles';
@@ -298,12 +299,13 @@ export default function CrmRecordPage() {
         </Alert>
       ) : null}
       <div className="mb-5 flex flex-wrap items-center gap-3">
-        <h1 className="m-0 min-w-0 flex-1 truncate font-display text-2xl font-bold" data-testid="crm-title">
+        <h1 className="m-0 min-w-0 flex-[1_1_16rem] truncate font-display text-2xl font-bold" data-testid="crm-title">
           {recordName(type, r)}
         </h1>
         {segs.map((s) => (
           <SegmentBadge key={s} segment={s} label={t(`shell.segment.${s}`)} />
         ))}
+        {type === 'case' || type === 'lead' ? <SlaBadges recordType={type} recordId={r.id} /> : null}
         <StatusMenu type={type} record={r} />
       </div>
       <div className="grid gap-4 lg:grid-cols-[17rem_minmax(0,1fr)_18rem]">

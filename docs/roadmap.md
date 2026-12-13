@@ -3,9 +3,7 @@
 Kararların gerekçeleri `docs/assumptions.md` (B numaraları) ve `docs/adr/` içindedir. Sıra öneridir; öncelik ürün sahibinindir.
 
 ## Önce yapılması önerilenler
-| Sınır | Bugünkü yol | Yapılacak |
-|---|---|---|
-| SLA durumu kayıt ekranında gösterilmiyor | Ana sayfadaki SLA kartı, bildirim ve rapor | Talep kaydında kalan süre rozeti |
+Öncelikli liste tamamlandı (ayar ekranları, talep kaydındaki SLA rozeti). Sıradaki iş aşağıdaki sınırlardan seçilir.
 
 ## Çağrı merkezi
 - Yerel sağlayıcılar (Netgsm, Verimor) için hazır uyarlayıcı yok; [webhook sözleşmesine](integrations/webhook-pbx.md) çeviren bir katman gerekir (B127).

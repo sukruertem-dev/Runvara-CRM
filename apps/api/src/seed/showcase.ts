@@ -5,7 +5,9 @@
 //   magaza    B2C only, with a call centre
 // CLI: src/seed-demo.ts --showcase (`pnpm demo`). The call centres use the fake PBX of src/demo-pbx.ts.
 import { randomBytes } from 'node:crypto';
+import { sql, type DbHandle } from '@flexa/db';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import { DB } from '../infra/tokens';
 import { joinWorkspace, openWorkspace, type Call, type Json, type Mailbox } from './client';
 
 /** Where the fake PBX listens on the Compose network. Only a provider with this address is played by it. */
@@ -181,6 +183,14 @@ export async function seedShowcase(app: NestFastifyApplication, mailer: Mailbox,
     const admin = await openWorkspace(app, mailer, { email: address('ayse'), password, displayName: 'Ayşe Yılmaz', tenantName: name, slug });
     out.push({ created: admin !== null, slug, name, modules: `${salesMode}: ${modules.join(', ')}`, emails: admin ? [address('ayse'), ...members.map((m) => address(m.key))] : [] });
     if (!admin) return null;
+    // A demo outlives a 14-day trial and Karma has ten people, the trial's user limit: the enterprise plan, as an
+    // operator would set it (same modules as the trial, no end date).
+    const me = await admin('GET', '/v1/me');
+    const tenantId = String((me.tenant as Json).id);
+    await app.get<DbHandle>(DB).withTenant({ tenantId, userId: String((me.user as Json).id), segments: ['b2b', 'b2c'] }, async (tx) => {
+      await tx.execute(sql`UPDATE tenant_plans SET plan_id = 'enterprise', trial_ends_at = NULL WHERE tenant_id = ${tenantId}`);
+      await tx.execute(sql`UPDATE tenants SET authz_epoch = authz_epoch + 1 WHERE id = ${tenantId}`);
+    });
     await admin('POST', '/v1/onboarding/complete', { blueprint: null, salesMode, modules });
     const joined = new Map<string, Person>();
     for (const m of members) joined.set(m.key, await joinWorkspace(app, mailer, admin, { email: address(m.key), password, displayName: m.name, role: m.role }));
@@ -193,7 +203,7 @@ export async function seedShowcase(app: NestFastifyApplication, mailer: Mailbox,
     return id;
   };
 
-  const karma = await open('karma', 'Flexa Karma', 'both', ['crm', 'sales_b2b', 'sales_b2c', 'sales_tracking', 'call_center', 'automation_sla', 'reporting_advanced'], MATRIX_B);
+  const karma = await open('karma', 'Flexa Karma', 'both', ['crm', 'sales_b2b', 'sales_b2c', 'sales_tracking', 'call_center', 'dialer', 'call_qa', 'automation_sla', 'reporting_advanced', 'api_webhooks', 'ai_assistant'], MATRIX_B);
   if (karma) {
     const { admin, who } = karma;
     const teams = new Map<string, string>();
@@ -216,6 +226,10 @@ export async function seedShowcase(app: NestFastifyApplication, mailer: Mailbox,
     await admin('POST', '/v1/cases', { subject: 'Siparişim gecikti', channel: 'phone', segment: 'b2c', priority: 3, ownerUserId: who('tuba').id });
     const month = `${now.toISOString().slice(0, 7)}-01`;
     await admin('POST', '/v1/targets', { subject: { type: 'user', id: who('can').id }, segment: 'b2b', period: 'month', periodStart: month, metric: 'won_amount', targetValue: '500000', currency: 'TRY' });
+    // A weekly task series: the task page shows the rule and the stop and resume buttons.
+    await who('burak').call('POST', '/v1/task-series', {
+      rrule: 'FREQ=WEEKLY', dtstartLocal: `${day(now, 1)}T09:00`, tzid: 'Europe/Istanbul', catchUp: 'create_next', task: { title: 'Haftalık ekip değerlendirmesi', assigneeUserId: who('burak').id },
+    });
   }
 
   const kurumsal = await open('kurumsal', 'Flexa Kurumsal', 'b2b_only', ['crm', 'sales_b2b', 'automation_sla'], [

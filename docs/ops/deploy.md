@@ -27,6 +27,44 @@ Yerel `docker-compose.yml`'den farkları: Mailpit yok (gerçek SMTP sağlayıcı
 
 Operatör konsolu `https://app.flexacrm.net/operator` altındadır (B72).
 
+### Tanıtım sitesi başka yerdeyse: flexacrm.com
+
+`flexacrm.com` bugün başka bir sunucuda yayında olan tanıtım sitesidir (Lovable ile yapılmış, Cloudflare arkasında; DNS Name.com'da). Ürün bu siteye dokunmadan alt alan adlarına kurulur:
+
+| Ad | Nerede | Görev |
+|---|---|---|
+| `flexacrm.com`, `www.flexacrm.com` | Tanıtım sitesi, olduğu gibi | Ürünü anlatır; "Giriş" ve "Ücretsiz deneyin" bağlantıları ürüne gider |
+| `app.flexacrm.com` | Flexa sunucusu | Web arayüzü |
+| `api.flexacrm.com` | Flexa sunucusu | API, santral webhook'ları, Data Servisi |
+| `files.flexacrm.com` | Flexa sunucusu | Ek dosyalar |
+
+1. **DNS (Name.com → Domains → flexacrm.com → DNS Records):** yalnız `app`, `api` ve `files` için `A` (ve varsa `AAAA`) kaydı ekleyin. `@` ve `www` kayıtlarına, Lovable'ın doğrulama kayıtlarına dokunmayın. Cloudflare yalnız tanıtım sitesinin önündedir; bu üç kayıt doğrudan sunucuyu göstermelidir, yoksa sertifika alınamaz.
+2. **`.env.production`:**
+
+   ```sh
+   FLEXA_DOMAIN=flexacrm.com
+   FLEXA_APEX=none                      # flexacrm.com ve www tanıtım sitesinde kalır; bu sunucu onlar için sertifika istemez
+   API_PUBLIC_URL=https://api.flexacrm.com
+   WEB_BASE_URL=https://app.flexacrm.com
+   CORS_ORIGINS=https://app.flexacrm.com
+   ACME_EMAIL=<ekibin posta kutusu>
+   MAIL_FROM=Flexa <no-reply@flexacrm.com>
+   VAPID_SUBJECT=mailto:no-reply@flexacrm.com
+   ```
+
+3. **E-posta:** `flexacrm.com` alan adında bugün posta (MX) kaydı yok. İşlemsel e-posta sağlayıcısında gönderici alan adı olarak `flexacrm.com`'u ekleyip aşağıdaki SPF, DKIM ve DMARC kayıtlarını Name.com'a yazın. Lovable sitesi e-posta göndermiyorsa SPF'de başka `include:` gerekmez.
+4. **Tanıtım sitesindeki bağlantılar** (Lovable'da düzenlenir):
+   - "Giriş yap" → `https://app.flexacrm.com/login`
+   - "Ücretsiz deneyin" / "Hesap oluştur" → `https://app.flexacrm.com/signup`
+   - Geliştiriciler için API belgeleri → `https://api.flexacrm.com/docs`
+5. **Sitedeki iletişim formundan aday kaydı:** form, Flexa'da aday (lead) açabilir. Bunu tarayıcıdan değil, sitenin sunucu tarafından (ör. Lovable'ın bağlı olduğu Supabase Edge Function) yapın:
+   - Flexa'da **Ayarlar → Webhook ve API anahtarları** ile yalnız `write` kapsamlı bir anahtar oluşturun. Anahtar, onu oluşturan kişinin yetkileriyle çalışır; Admin yerine yetkisi daha dar bir hesapla oluşturmayı tercih edin.
+   - Anahtarı sitenin gizli ayarına (secret) yazın; sayfa koduna, depoya ya da sohbete yazmayın.
+   - Sunucu fonksiyonu `POST https://api.flexacrm.com/v1/leads` isteğini `Authorization: Bearer <anahtar>` ile gönderir. Gövde örneği: `{"firstName":"…","lastName":"…","company":"…","segment":"b2b","source":"web","contactPoints":[{"kind":"email","value":"…"}]}`.
+   - Gelen adaylar Flexa'da otomasyon kurallarıyla atanabilir ve bildirim üretebilir.
+
+Bu düzende aşağıdaki bölümlerdeki `flexacrm.net` adlarını `flexacrm.com` olarak okuyun; `flexacrm.com` → `app` yönlendirmesi ile ilgili kontrol (§6) atlanır.
+
 ## 2. DNS kayıtları
 
 Sunucuyu oluşturduktan sonra (§3) Hetzner panelinde görünen IPv4 ve IPv6 adresleriyle alan adı sağlayıcınızın DNS panelinde:

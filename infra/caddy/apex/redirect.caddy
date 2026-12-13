@@ -1,0 +1,4 @@
+# The product lives on app.<domain>: the bare domain and www redirect there.
+{$FLEXA_DOMAIN}, www.{$FLEXA_DOMAIN} {
+	redir https://app.{$FLEXA_DOMAIN}{uri} permanent
+}

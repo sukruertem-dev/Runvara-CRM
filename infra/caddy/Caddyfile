@@ -17,10 +17,9 @@
 	}
 }
 
-# Bare domain and www: the product lives on app.
-{$FLEXA_DOMAIN}, www.{$FLEXA_DOMAIN} {
-	redir https://app.{$FLEXA_DOMAIN}{uri} permanent
-}
+# Bare domain and www (FLEXA_APEX in .env.production): `redirect` (default) sends them to app.<domain>; `none`
+# leaves them to another server, e.g. a marketing site whose DNS records point elsewhere (deploy.md §1).
+import apex/{$FLEXA_APEX:redirect}.caddy
 
 # Web interface. The browser calls the API through /api on the same origin (next.config rewrites to api:4000),
 # so session cookies stay first-party.

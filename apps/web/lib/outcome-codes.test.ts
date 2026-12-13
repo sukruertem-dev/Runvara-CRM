@@ -17,6 +17,10 @@ describe('outcome codes', () => {
     expect(new Set(odd).size).toBe(odd.length);
   });
 
+  it('never gives out a code that an earlier version used', () => {
+    expect(withCodes([o('A B')], ['a_b', 'a_b_2']).map((c) => c.code)).toEqual(['a_b_3']);
+  });
+
   it('reads one break reason per line', () => {
     expect(parseReasons('Mola\n\n  Yemek \nmola\n')).toEqual(['Mola', 'Yemek']);
   });

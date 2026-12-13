@@ -6,6 +6,9 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/). Sürümleme: [SemVer](h
 İlk sürüm. Kurulum ve var olan çalışma alanlarının geçişi: [`docs/release/1.0.0.md`](docs/release/1.0.0.md).
 
 ### Eklendi
+- **Talep ve aday kaydı:** başlıkta SLA rozeti; kalan süre, uyarı, aşım ya da karşılandı.
+- **Kurulum:** `FLEXA_APEX=none`, ürün alt alan adlarındayken ana alan adını başka bir siteye (tanıtım sitesi) bırakır.
+- **Demo:** özellik turu listesi ve haftalık tekrar eden örnek görev.
 - **Çekirdek:** çok kiracılı yapı (RLS), roller, segmentler, ekipler, üyeler ekranı, görevler, iş akışları, özel alanlar, tekrarlayan görevler, kayıtlı görünümler.
 - **CRM:** firma, kişi, aday, fırsat, talep, zaman çizelgesi, birleştirme, içe ve dışa aktarma.
 - **B2B satış:** teklif ve sürümleri, iskonto onayı, sözleşme, sipariş, tahmin, hedefler.
@@ -20,6 +23,7 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/). Sürümleme: [SemVer](h
 - **Belgeler:** rol kılavuzları, geliştirici kılavuzu, santral kılavuzları, API koleksiyonu, yol haritası.
 
 ### Düzeltildi
+- Kaldırılan bir görüşme sonucunun kodu, benzer adla eklenen yeni sonuca verilebiliyordu; eski görüşmeler yeni sonucun adını alıyordu.
 - Durdurulmuşken son görevi kapanan seri, sürdürülünce yeni görev açmıyordu.
 - Görüşme sonucu rapor, kampanya ve kalite ekranlarında adıyla değil kısa koduyla görünüyordu.
 - Başlangıcı bitişinden sonra olan arama saati ve aynı kodlu iki görüşme sonucu kaydedilebiliyordu; ilki bütün giden aramaları sessizce engelliyordu.

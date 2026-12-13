@@ -43,6 +43,9 @@ describe('showcase', () => {
     expect(seeded.map((w) => [w.created, w.slug, w.emails.length])).toEqual([[true, `flexa-karma${suffix}`, 10], [true, `flexa-kurumsal${suffix}`, 3], [true, `flexa-magaza${suffix}`, 4]]);
     const again = await seedShowcase(h.app, h.mailer, PASSWORD, opts());
     expect(again.map((w) => w.created)).toEqual([false, false, false]);
+    // Not a trial: ten people fit and nothing ends in two weeks.
+    const usage = ok(await (await as('ayse')).get('/v1/usage'));
+    expect(usage).toMatchObject({ plan: { id: 'enterprise', trialEndsAt: null } });
   });
 
   it('the people are those of Matrix B', async () => {
@@ -76,6 +79,14 @@ describe('showcase', () => {
     expect((await mert.get(`/v1/sales/b2c/orders/${order}`)).status).toBe(404);
     expect(rows(await zeynep.get('/v1/opportunities'))).toEqual([]);
     expect(rows(await can.get('/v1/opportunities')).length).toBeGreaterThan(0);
+  });
+
+  it('cases run on an SLA policy and a weekly task series is set up', async () => {
+    const [ayse, burak] = await Promise.all([as('ayse'), as('burak')]);
+    // The clocks themselves start from the case's event (worker); here the policy that starts them.
+    expect(rows(await ayse.get('/v1/sla/policies')).map((p) => [p.resourceType, p.enabled])).toEqual([['case', true]]);
+    const series = rows(await burak.get('/v1/tasks?limit=100')).filter((x) => x.seriesId && x.title === 'Haftalık ekip değerlendirmesi');
+    expect(series).toHaveLength(1);
   });
 });
 
